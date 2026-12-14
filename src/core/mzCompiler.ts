@@ -1,0 +1,894 @@
+import type { MZUIProject } from '../types/schema';
+
+export interface CompileOptions {
+  pluginName?: string;
+  enableTitleOverride?: boolean;
+  enableMapHud?: boolean;
+  enableMenuPositioning?: boolean;
+}
+
+export interface CompileResult {
+  filename: string;
+  code: string;
+  dataFilename: string;
+  dataJson: string;
+  stats: {
+    pageCount: number;
+    nodeCount: number;
+    customPageCount: number;
+    runtimeBytes: number;
+    dataBytes: number;
+  };
+}
+
+/**
+ * Serializes the UI layout into external data/CustomUI.json loaded by the fixed Runtime plugin.
+ */
+export function serializeCustomUIJson(project: MZUIProject): string {
+  return JSON.stringify(
+    {
+      ...project,
+      updatedAt: new Date().toISOString(),
+    },
+    null,
+    2
+  );
+}
+
+/**
+ * Generates the fixed, project-agnostic MZ_CustomUI_Runtime.js plugin.
+ * Design data is decoupled into data/CustomUI.json so bug fixes never require re-exporting layouts.
+ */
+export function generateFixedRuntimePlugin(options: CompileOptions = {}): string {
+  const filename = options.pluginName || 'MZ_CustomUI_Runtime.js';
+  const pluginBase = filename.replace(/\.js$/, '');
+  const enableTitle = options.enableTitleOverride ?? true;
+  const enableHud = options.enableMapHud ?? true;
+  const enableMenu = options.enableMenuPositioning ?? true;
+
+  return `/*:
+ * @target MZ
+ * @plugindesc [MZ UI Studio] Fixed Runtime Engine v2.0 — Loads data/CustomUI.json (Native-First, Zero Dependencies)
+ * @author MZ UI Studio
+ * @help
+ * ============================================================================
+ * MZ UI Studio — Fixed Native RPG Maker MZ Runtime Plugin (v2.0)
+ * ============================================================================
+ * Installation:
+ * 1. Place this fixed plugin into "js/plugins/${filename}" and enable it.
+ * 2. Place your exported design file into "data/CustomUI.json".
+ * 3. Whenever you edit layouts in MZ UI Studio, you only need to replace
+ *    "data/CustomUI.json" — this plugin file stays fixed!
+ *
+ * Architecture:
+ * - Native-First Scene_Menu: Preserves native Window_MenuCommand, Window_Gold,
+ *   and Window_MenuStatus (compatible with third-party menu plugins) and only
+ *   overrides Rect/opacity for windows configured with a nativeSlot.
+ * - Map HUD Overlay: Clicks on HUD buttons block map touch movement and are
+ *   strictly disabled while events or message dialogs are running.
+ * ============================================================================
+ *
+ * @param enableTitleUI
+ * @text Enable Title Screen UI
+ * @type boolean
+ * @default ${enableTitle}
+ *
+ * @param enableMapHud
+ * @text Enable Map HUD Overlay
+ * @type boolean
+ * @default ${enableHud}
+ *
+ * @param enableMenuPositioning
+ * @text Enable Scene_Menu Native Window Positioning
+ * @type boolean
+ * @default ${enableMenu}
+ */
+
+(() => {
+  "use strict";
+
+  const PLUGIN_NAME = "${pluginBase}";
+  const PARAMS = PluginManager.parameters(PLUGIN_NAME);
+  const ENABLE_TITLE_UI = PARAMS.enableTitleUI !== "false";
+  const ENABLE_MAP_HUD = PARAMS.enableMapHud !== "false";
+  const ENABLE_MENU_POSITIONING = PARAMS.enableMenuPositioning !== "false";
+
+  // ==========================================================================
+  // 0. Load External data/CustomUI.json Safely (Compatible with Battle/Event Test)
+  // ==========================================================================
+  if (typeof DataManager !== "undefined" && DataManager.loadDatabase) {
+    const _DataManager_loadDatabase = DataManager.loadDatabase;
+    DataManager.loadDatabase = function () {
+      _DataManager_loadDatabase.call(this);
+      this.loadDataFile("$dataCustomUI", "CustomUI.json");
+    };
+
+    const _DataManager_onXhrError = DataManager.onXhrError;
+    DataManager.onXhrError = function (name, src, url) {
+      if (name === "$dataCustomUI") {
+        console.warn("[MZ UI Studio] data/CustomUI.json not found; falling back to native MZ UI.");
+        window.$dataCustomUI = { schemaVersion: "1.0.0", pages: [] };
+        return;
+      }
+      _DataManager_onXhrError.call(this, name, src, url);
+    };
+
+    const _DataManager_isDatabaseLoaded = DataManager.isDatabaseLoaded;
+    DataManager.isDatabaseLoaded = function () {
+      if (!_DataManager_isDatabaseLoaded.call(this)) return false;
+      return Boolean(window.$dataCustomUI);
+    };
+  }
+
+  // ==========================================================================
+  // 1. Core Layout, Color, Condition & Dynamic Data Helpers
+  // ==========================================================================
+  const MZUI = {
+    getProject() {
+      return window.$dataCustomUI && Array.isArray(window.$dataCustomUI.pages)
+        ? window.$dataCustomUI
+        : { schemaVersion: "1.0.0", pages: [] };
+    },
+
+    getPageById(pageId) {
+      return this.getProject().pages.find((p) => p.id === pageId) || null;
+    },
+
+    getPageByScene(sceneName) {
+      return this.getProject().pages.find((p) => p.targetScene === sceneName) || null;
+    },
+
+    findNativeSlotNode(sceneName, slotName) {
+      const page = this.getPageByScene(sceneName);
+      if (!page || !Array.isArray(page.nodes)) return null;
+      return page.nodes.find((n) => n.nativeSlot === slotName) || null;
+    },
+
+    getCustomOverlayPage(sceneName) {
+      const page = this.getPageByScene(sceneName);
+      if (!page || !Array.isArray(page.nodes)) return null;
+      const nativeIds = new Set(page.nodes.filter((n) => Boolean(n.nativeSlot)).map((n) => n.id));
+      if (nativeIds.size === 0) return null;
+      const byId = new Map(page.nodes.map((n) => [n.id, n]));
+      const isUnderNativeSlot = (node) => {
+        let cur = node;
+        const guard = new Set();
+        while (cur) {
+          if (nativeIds.has(cur.id)) return true;
+          if (!cur.parentId || guard.has(cur.parentId)) return false;
+          guard.add(cur.parentId);
+          cur = byId.get(cur.parentId) || null;
+        }
+        return false;
+      };
+      const extraNodes = page.nodes.filter((n) => !isUnderNativeSlot(n));
+      if (extraNodes.length === 0) return null;
+      return Object.assign({}, page, { nodes: extraNodes });
+    },
+
+    computeRect(layout, parentRect) {
+      const boxW = parentRect ? parentRect.width : Graphics.boxWidth;
+      const boxH = parentRect ? parentRect.height : Graphics.boxHeight;
+      let width = layout.width || 160;
+      let height = layout.height || 40;
+      let x = layout.x || 0;
+      let y = layout.y || 0;
+
+      if (layout.mode === "percent") {
+        width = Math.round(((layout.wPct || 25) / 100) * boxW);
+        height = Math.round(((layout.hPct || 20) / 100) * boxH);
+        x = Math.round(((layout.xPct || 0) / 100) * boxW);
+        y = Math.round(((layout.yPct || 0) / 100) * boxH);
+      } else if (layout.mode === "anchor") {
+        const parts = String(layout.anchor || "top-left").split("-");
+        const vertical = parts[0];
+        const horizontal = parts[1] || (vertical === "center" ? "center" : "left");
+
+        if (horizontal === "center") x = Math.round((boxW - width) / 2) + (layout.x || 0);
+        else if (horizontal === "right") x = boxW - width - (layout.x || 0);
+
+        if (vertical === "center") y = Math.round((boxH - height) / 2) + (layout.y || 0);
+        else if (vertical === "bottom") y = boxH - height - (layout.y || 0);
+      }
+
+      if (parentRect) {
+        x += parentRect.x;
+        y += parentRect.y;
+      }
+      return new Rectangle(x, y, width, height);
+    },
+
+    computePageRects(page) {
+      const rectMap = new Map();
+      const roots = page.nodes
+        .filter((n) => n.parentId === null)
+        .sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
+
+      const layoutChildren = (parentNode, parentRect) => {
+        const children = page.nodes
+          .filter((n) => n.parentId === parentNode.id)
+          .sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
+        if (children.length === 0) return;
+
+        const pad = parentNode.layout.padding || 0;
+        const gap = parentNode.layout.gap || 0;
+        const dir = parentNode.layout.flexDirection || "none";
+        const innerX = parentRect.x + pad;
+        const innerY = parentRect.y + pad;
+        const innerW = Math.max(16, parentRect.width - pad * 2);
+
+        let cursorX = innerX;
+        let cursorY = innerY;
+
+        for (let i = 0; i < children.length; i++) {
+          const child = children[i];
+          let cRect;
+          if (dir === "column") {
+            const cw = Math.min(child.layout.width || innerW, innerW);
+            const ch = child.layout.height || 36;
+            cRect = new Rectangle(innerX, cursorY, cw, ch);
+            cursorY += ch + gap;
+          } else if (dir === "row") {
+            const cw = child.layout.width || Math.floor((innerW - gap * (children.length - 1)) / children.length);
+            const ch = child.layout.height || Math.max(24, parentRect.height - pad * 2);
+            cRect = new Rectangle(cursorX, innerY, cw, ch);
+            cursorX += cw + gap;
+          } else if (dir === "grid") {
+            const cols = Math.max(1, parentNode.layout.gridColumns || 2);
+            const col = i % cols;
+            const row = Math.floor(i / cols);
+            const cellW = Math.floor((innerW - gap * (cols - 1)) / cols);
+            const cellH = child.layout.height || 40;
+            cRect = new Rectangle(innerX + col * (cellW + gap), innerY + row * (cellH + gap), cellW, cellH);
+          } else {
+            cRect = this.computeRect(child.layout, parentRect);
+          }
+          rectMap.set(child.id, cRect);
+          layoutChildren(child, cRect);
+        }
+      };
+
+      for (const root of roots) {
+        const r = this.computeRect(root.layout, null);
+        rectMap.set(root.id, r);
+        layoutChildren(root, r);
+      }
+      return rectMap;
+    },
+
+    evalCondition(cond) {
+      if (!cond || cond.type === "always") return true;
+      if (cond.type === "switch") {
+        if (typeof $gameSwitches === "undefined" || !$gameSwitches) return true;
+        const actual = $gameSwitches.value(cond.switchId || 1);
+        return actual === Boolean(cond.switchValue);
+      }
+      if (cond.type === "variable") {
+        if (typeof $gameVariables === "undefined" || !$gameVariables) return true;
+        const actual = Number($gameVariables.value(cond.variableId || 1));
+        const target = Number(cond.compareValue || 0);
+        switch (cond.operator) {
+          case "==": return actual === target;
+          case "!=": return actual !== target;
+          case ">": return actual > target;
+          case ">=": return actual >= target;
+          case "<": return actual < target;
+          case "<=": return actual <= target;
+          default: return true;
+        }
+      }
+      return true;
+    },
+
+    resolveColor(colorStr) {
+      if (!colorStr) return "#ffffff";
+      const match = /^\\\\C\\[(\\d{1,2})\\]$/i.exec(String(colorStr).trim());
+      if (match && typeof ColorManager !== "undefined" && ColorManager.textColor) {
+        return ColorManager.textColor(Number(match[1]));
+      }
+      return colorStr;
+    },
+
+    resolveText(node) {
+      const binding = node.dataBinding || { source: "static" };
+      const partyIdx = Math.max(0, (binding.partyIndex || 1) - 1);
+      const actor =
+        typeof $gameParty !== "undefined" && $gameParty && $gameParty.members
+          ? $gameParty.members()[partyIdx] || $gameParty.leader()
+          : null;
+
+      switch (binding.source) {
+        case "actor_name":
+          return actor ? actor.name() + " Lv." + actor.level : node.text || "";
+        case "actor_lv":
+          return actor ? "Lv." + actor.level : "Lv.1";
+        case "actor_class":
+          return actor && actor.currentClass() ? actor.currentClass().name : "";
+        case "actor_hp":
+          return actor ? actor.hp + " / " + actor.mhp : "0 / 0";
+        case "actor_mp":
+          return actor ? actor.mp + " / " + actor.mmp : "0 / 0";
+        case "actor_tp":
+          return actor ? actor.tp + " / 100" : "0 / 100";
+        case "gold":
+          if (typeof $gameParty !== "undefined" && $gameParty) {
+            return $gameParty.gold() + " " + TextManager.currencyUnit;
+          }
+          return node.text || "0 G";
+        case "playtime":
+          return typeof $gameSystem !== "undefined" && $gameSystem ? $gameSystem.playtimeText() : "00:00:00";
+        case "map_name":
+          return typeof $gameMap !== "undefined" && $gameMap ? $gameMap.displayName() || "" : "";
+        case "variable":
+          if (typeof $gameVariables !== "undefined" && $gameVariables) {
+            const val = $gameVariables.value(binding.variableId || 1);
+            return (node.text ? node.text + ": " : "") + String(val);
+          }
+          return node.text || "0";
+        default:
+          return node.text || "";
+      }
+    },
+
+    resolveGaugeRate(node) {
+      const binding = node.dataBinding || { source: "static" };
+      const partyIdx = Math.max(0, (binding.partyIndex || 1) - 1);
+      const actor =
+        typeof $gameParty !== "undefined" && $gameParty && $gameParty.members
+          ? $gameParty.members()[partyIdx] || $gameParty.leader()
+          : null;
+      if (!actor) return { rate: 1, text: "100 / 100" };
+      if (binding.source === "actor_hp") {
+        return { rate: actor.mhp > 0 ? actor.hp / actor.mhp : 0, text: actor.hp + " / " + actor.mhp };
+      }
+      if (binding.source === "actor_mp") {
+        return { rate: actor.mmp > 0 ? actor.mp / actor.mmp : 0, text: actor.mp + " / " + actor.mmp };
+      }
+      if (binding.source === "actor_tp") {
+        return { rate: actor.tp / 100, text: actor.tp + " / 100" };
+      }
+      return { rate: 0.75, text: "75%" };
+    },
+
+    applyNativeWindowStyle(win, node) {
+      if (!win || !node) return;
+      if (node.style && typeof node.style.opacity === "number") {
+        win.backOpacity = Math.round(Math.max(0, Math.min(1, node.style.opacity)) * 255);
+      }
+      if (!this.evalCondition(node.visibleCondition)) {
+        win.visible = false;
+      }
+    },
+
+    executeAction(action, scene) {
+      if (!action || action.type === "none") return;
+      if (action.type === "native_scene") {
+        switch (action.action) {
+          case "new_game":
+            DataManager.setupNewGame();
+            if (scene && scene.fadeOutAll) scene.fadeOutAll();
+            SceneManager.goto(Scene_Map);
+            break;
+          case "continue":
+          case "load":
+            SceneManager.push(Scene_Load);
+            break;
+          case "item":
+            SceneManager.push(Scene_Item);
+            break;
+          case "skill":
+            SceneManager.push(Scene_Skill);
+            break;
+          case "equip":
+            SceneManager.push(Scene_Equip);
+            break;
+          case "status":
+            SceneManager.push(Scene_Status);
+            break;
+          case "save":
+            SceneManager.push(Scene_Save);
+            break;
+          case "options":
+            SceneManager.push(Scene_Options);
+            break;
+          case "pop_scene":
+            SceneManager.pop();
+            break;
+          case "goto_title":
+            SceneManager.goto(Scene_Title);
+            break;
+          case "shutdown":
+            SceneManager.exit();
+            break;
+          default:
+            break;
+        }
+      } else if (action.type === "custom_page") {
+        Scene_MZUI_Custom.nextPageId = action.pageId;
+        SceneManager.push(Scene_MZUI_Custom);
+      } else if (action.type === "common_event") {
+        if (typeof $gameTemp !== "undefined" && $gameTemp) {
+          $gameTemp.reserveCommonEvent(action.commonEventId || 1);
+          if (scene && !(scene instanceof Scene_Map)) {
+            SceneManager.goto(Scene_Map);
+          }
+        }
+      } else if (action.type === "switch") {
+        if (typeof $gameSwitches !== "undefined" && $gameSwitches) {
+          const id = action.switchId || 1;
+          const cur = $gameSwitches.value(id);
+          const next = action.operation === "on" ? true : action.operation === "off" ? false : !cur;
+          $gameSwitches.setValue(id, next);
+        }
+      } else if (action.type === "variable") {
+        if (typeof $gameVariables !== "undefined" && $gameVariables) {
+          const id = action.variableId || 1;
+          const cur = Number($gameVariables.value(id)) || 0;
+          const delta = Number(action.value) || 0;
+          const next = action.operation === "set" ? delta : action.operation === "add" ? cur + delta : cur - delta;
+          $gameVariables.setValue(id, next);
+        }
+      } else if (action.type === "custom_js" && action.code) {
+        try {
+          new Function(action.code)();
+        } catch (err) {
+          console.error("[MZ UI Studio] Custom JS Error:", err);
+        }
+      }
+    },
+  };
+
+  // ==========================================================================
+  // 2. Custom Overlay & HUD Layer (Window_Selectable Compatible)
+  // ==========================================================================
+  class Window_MZUI_PageLayer extends Window_Selectable {
+    initialize(page, interactive) {
+      const rect = new Rectangle(0, 0, Graphics.boxWidth, Graphics.boxHeight);
+      super.initialize(rect);
+      this._page = page;
+      this._interactive = Boolean(interactive);
+      this._rectMap = MZUI.computePageRects(page);
+      this._buttons = [];
+      this._refreshTick = 0;
+      this.opacity = 0;
+      this.backOpacity = 0;
+      this.padding = 0;
+      this.createContents();
+      this.refresh();
+      if (this._interactive && this._buttons.length > 0) {
+        this.select(0);
+        this.activate();
+      } else {
+        this.deactivate();
+      }
+    }
+
+    maxItems() {
+      return this._buttons ? this._buttons.length : 0;
+    }
+
+    itemRect(index) {
+      const btn = this._buttons[index];
+      if (!btn) return new Rectangle(0, 0, 0, 0);
+      return this._rectMap.get(btn.id) || new Rectangle(0, 0, 0, 0);
+    }
+
+    updatePadding() {
+      this.padding = 0;
+    }
+
+    isCursorVisible() {
+      return this._interactive && this._index >= 0 && this._buttons.length > 0;
+    }
+
+    refresh() {
+      if (!this.contents || !this._page) return;
+      this.contents.clear();
+      this._rectMap = MZUI.computePageRects(this._page);
+      const visibleNodes = this._page.nodes
+        .filter((n) => MZUI.evalCondition(n.visibleCondition))
+        .sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
+
+      this._buttons = visibleNodes.filter((n) => n.type === "button");
+
+      for (const node of visibleNodes) {
+        const rect = this._rectMap.get(node.id);
+        if (!rect) continue;
+        this.drawNode(node, rect);
+      }
+    }
+
+    drawNode(node, rect) {
+      const style = node.style || {};
+      const ctx = this.contents.context;
+      ctx.save();
+      ctx.globalAlpha = style.opacity !== undefined ? style.opacity : 1;
+
+      if (style.backgroundColor && style.backgroundColor !== "transparent") {
+        ctx.fillStyle = style.backgroundColor;
+        this.fillRoundRect(ctx, rect.x, rect.y, rect.width, rect.height, style.borderRadius || 0);
+      }
+
+      if (style.borderStyle && style.borderStyle !== "none") {
+        ctx.strokeStyle = style.borderColor || "#9bb0e0";
+        ctx.lineWidth = style.borderWidth || 2;
+        this.strokeRoundRect(ctx, rect.x + 1, rect.y + 1, rect.width - 2, rect.height - 2, style.borderRadius || 0);
+      }
+      ctx.restore();
+
+      if (node.type === "text" || node.type === "button") {
+        this.contents.fontSize = style.fontSize || 18;
+        this.changeTextColor(MZUI.resolveColor(style.textColor));
+        const text = MZUI.resolveText(node);
+        const align = style.textAlign || (node.type === "button" ? "center" : "left");
+        const ty = rect.y + Math.floor((rect.height - this.contents.fontSize) / 2) - 4;
+        this.drawText(text, rect.x + 8, ty, Math.max(16, rect.width - 16), align);
+        this.resetFontSettings();
+      } else if (node.type === "gauge") {
+        const g = MZUI.resolveGaugeRate(node);
+        const barY = rect.y + rect.height - 10;
+        const barW = Math.max(16, rect.width - 12);
+        this.contents.fillRect(rect.x + 6, barY, barW, 8, "#202040");
+        const fillW = Math.round(barW * Math.max(0, Math.min(1, g.rate)));
+        this.contents.gradientFillRect(
+          rect.x + 6,
+          barY,
+          fillW,
+          8,
+          style.gaugeColor1 || "#e08040",
+          style.gaugeColor2 || "#f0c040"
+        );
+        this.contents.fontSize = Math.max(12, style.fontSize || 13);
+        this.changeTextColor(MZUI.resolveColor(style.textColor));
+        this.drawText(node.text || "HP", rect.x + 6, rect.y, barW, "left");
+        this.drawText(g.text, rect.x + 6, rect.y, barW, "right");
+        this.resetFontSettings();
+      }
+    }
+
+    fillRoundRect(ctx, x, y, w, h, r) {
+      const radius = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + radius, y);
+      ctx.arcTo(x + w, y, x + w, y + h, radius);
+      ctx.arcTo(x + w, y + h, x, y + h, radius);
+      ctx.arcTo(x, y + h, x, y, radius);
+      ctx.arcTo(x, y, x + w, y, radius);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    strokeRoundRect(ctx, x, y, w, h, r) {
+      const radius = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + radius, y);
+      ctx.arcTo(x + w, y, x + w, y + h, radius);
+      ctx.arcTo(x + w, y + h, x, y + h, radius);
+      ctx.arcTo(x, y + h, x, y, radius);
+      ctx.arcTo(x, y, x + w, y, radius);
+      ctx.closePath();
+      ctx.stroke();
+    }
+
+    selectedButtonNode() {
+      return this._buttons[this.index()] || null;
+    }
+
+    isHudInputAllowed() {
+      if (typeof $gameMap !== "undefined" && $gameMap && $gameMap.isEventRunning && $gameMap.isEventRunning()) {
+        return false;
+      }
+      if (typeof $gameMessage !== "undefined" && $gameMessage && $gameMessage.isBusy && $gameMessage.isBusy()) {
+        return false;
+      }
+      return true;
+    }
+
+    hitTestButton(x, y) {
+      if (!this._buttons || !this._rectMap) return null;
+      for (const btn of this._buttons) {
+        if (!MZUI.evalCondition(btn.visibleCondition)) continue;
+        const r = this._rectMap.get(btn.id);
+        if (r && x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height) {
+          return btn;
+        }
+      }
+      return null;
+    }
+
+    processOverlayTouch() {
+      if (!this._interactive && this.isHudInputAllowed() && TouchInput.isTriggered()) {
+        const hitBtn = this.hitTestButton(TouchInput.x, TouchInput.y);
+        if (hitBtn) {
+          SoundManager.playOk();
+          MZUI.executeAction(hitBtn.action, SceneManager._scene);
+          TouchInput.clear();
+          return true;
+        }
+      }
+      return false;
+    }
+
+    update() {
+      super.update();
+      this._refreshTick++;
+      if (!this._interactive && this._refreshTick % 12 === 0) {
+        this.refresh();
+      }
+      this.processOverlayTouch();
+    }
+  }
+
+  // ==========================================================================
+  // 3. Custom Subpage / Popup Scene (Esc Cancel Stack Supported)
+  // ==========================================================================
+  class Scene_MZUI_Custom extends Scene_MenuBase {
+    create() {
+      super.create();
+      const page = MZUI.getPageById(Scene_MZUI_Custom.nextPageId);
+      if (!page) {
+        SceneManager.pop();
+        return;
+      }
+      this._mzuiLayer = new Window_MZUI_PageLayer(page, true);
+      this._mzuiLayer.setHandler("ok", this.onLayerOk.bind(this));
+      this._mzuiLayer.setHandler("cancel", this.popScene.bind(this));
+      this.addWindow(this._mzuiLayer);
+    }
+
+    onLayerOk() {
+      const node = this._mzuiLayer.selectedButtonNode();
+      if (node) MZUI.executeAction(node.action, this);
+      if (this._mzuiLayer) this._mzuiLayer.activate();
+    }
+  }
+  Scene_MZUI_Custom.nextPageId = "";
+
+  // ==========================================================================
+  // 4. Scene Hooks: Title / Map HUD / Native-First Scene_Menu Positioning
+  // ==========================================================================
+  if (ENABLE_TITLE_UI) {
+    const _Scene_Title_createCommandWindow = Scene_Title.prototype.createCommandWindow;
+    Scene_Title.prototype.createCommandWindow = function () {
+      const page = MZUI.getPageByScene("Scene_Title");
+      if (!page) {
+        _Scene_Title_createCommandWindow.call(this);
+        return;
+      }
+      this._mzuiLayer = new Window_MZUI_PageLayer(page, true);
+      this._mzuiLayer.setHandler("ok", () => {
+        const node = this._mzuiLayer.selectedButtonNode();
+        if (node) MZUI.executeAction(node.action, this);
+        if (this._mzuiLayer) this._mzuiLayer.activate();
+      });
+      this.addWindow(this._mzuiLayer);
+      this._commandWindow = this._mzuiLayer;
+    };
+  }
+
+  if (ENABLE_MAP_HUD) {
+    const _Scene_Map_createDisplayObjects = Scene_Map.prototype.createDisplayObjects;
+    Scene_Map.prototype.createDisplayObjects = function () {
+      _Scene_Map_createDisplayObjects.call(this);
+      const page = MZUI.getPageByScene("Scene_Map");
+      if (page) {
+        this._mzuiHudLayer = new Window_MZUI_PageLayer(page, false);
+        if (this._windowLayer) {
+          this._mzuiHudLayer.x = this._windowLayer.x;
+          this._mzuiHudLayer.y = this._windowLayer.y;
+          const wlIdx = this.children ? this.children.indexOf(this._windowLayer) : -1;
+          if (wlIdx >= 0 && this.addChildAt) {
+            this.addChildAt(this._mzuiHudLayer, wlIdx);
+          } else {
+            this.addChild(this._mzuiHudLayer);
+          }
+        } else {
+          this.addChild(this._mzuiHudLayer);
+        }
+      }
+    };
+
+    const _Scene_Map_isAnyButtonPressed = Scene_Map.prototype.isAnyButtonPressed;
+    Scene_Map.prototype.isAnyButtonPressed = function () {
+      if (_Scene_Map_isAnyButtonPressed.call(this)) return true;
+      if (
+        this._mzuiHudLayer &&
+        this._mzuiHudLayer.isHudInputAllowed() &&
+        this._mzuiHudLayer.hitTestButton(TouchInput.x, TouchInput.y)
+      ) {
+        return true;
+      }
+      return false;
+    };
+  }
+
+  if (ENABLE_MENU_POSITIONING) {
+    // Native-First Positioning: Only override Rects for slots explicitly configured in data/CustomUI.json.
+    // All native windows (Window_MenuCommand, Window_Gold, Window_MenuStatus) remain intact for 3rd-party plugins!
+    const _Scene_Menu_commandWindowRect = Scene_Menu.prototype.commandWindowRect;
+    Scene_Menu.prototype.commandWindowRect = function () {
+      const node = MZUI.findNativeSlotNode("Scene_Menu", "menu_command");
+      return node ? MZUI.computeRect(node.layout, null) : _Scene_Menu_commandWindowRect.call(this);
+    };
+
+    const _Scene_Menu_goldWindowRect = Scene_Menu.prototype.goldWindowRect;
+    Scene_Menu.prototype.goldWindowRect = function () {
+      const node = MZUI.findNativeSlotNode("Scene_Menu", "menu_gold");
+      return node ? MZUI.computeRect(node.layout, null) : _Scene_Menu_goldWindowRect.call(this);
+    };
+
+    const _Scene_Menu_statusWindowRect = Scene_Menu.prototype.statusWindowRect;
+    Scene_Menu.prototype.statusWindowRect = function () {
+      const node = MZUI.findNativeSlotNode("Scene_Menu", "menu_status");
+      return node ? MZUI.computeRect(node.layout, null) : _Scene_Menu_statusWindowRect.call(this);
+    };
+
+    const _Scene_Menu_createCommandWindow = Scene_Menu.prototype.createCommandWindow;
+    Scene_Menu.prototype.createCommandWindow = function () {
+      _Scene_Menu_createCommandWindow.call(this);
+      const node = MZUI.findNativeSlotNode("Scene_Menu", "menu_command");
+      MZUI.applyNativeWindowStyle(this._commandWindow, node);
+    };
+
+    const _Scene_Menu_createGoldWindow = Scene_Menu.prototype.createGoldWindow;
+    Scene_Menu.prototype.createGoldWindow = function () {
+      _Scene_Menu_createGoldWindow.call(this);
+      const node = MZUI.findNativeSlotNode("Scene_Menu", "menu_gold");
+      MZUI.applyNativeWindowStyle(this._goldWindow, node);
+    };
+
+    const _Scene_Menu_createStatusWindow = Scene_Menu.prototype.createStatusWindow;
+    Scene_Menu.prototype.createStatusWindow = function () {
+      _Scene_Menu_createStatusWindow.call(this);
+      const node = MZUI.findNativeSlotNode("Scene_Menu", "menu_status");
+      MZUI.applyNativeWindowStyle(this._statusWindow, node);
+    };
+
+    const _Scene_Menu_create = Scene_Menu.prototype.create;
+    Scene_Menu.prototype.create = function () {
+      _Scene_Menu_create.call(this);
+      const overlayPage = MZUI.getCustomOverlayPage("Scene_Menu");
+      if (overlayPage) {
+        this._mzuiOverlayLayer = new Window_MZUI_PageLayer(overlayPage, false);
+        if (this._windowLayer) {
+          this._mzuiOverlayLayer.x = this._windowLayer.x;
+          this._mzuiOverlayLayer.y = this._windowLayer.y;
+        }
+        // Add directly to Scene (not _windowLayer) so MZ WindowLayer stencil masking does NOT erase native windows!
+        this.addChild(this._mzuiOverlayLayer);
+      }
+    };
+
+    const _Scene_Menu_update = Scene_Menu.prototype.update;
+    Scene_Menu.prototype.update = function () {
+      if (this._mzuiOverlayLayer) {
+        this._mzuiOverlayLayer.processOverlayTouch();
+      }
+      _Scene_Menu_update.call(this);
+    };
+
+    if (typeof Window_MenuCommand !== "undefined" && Window_MenuCommand.prototype) {
+      const ACTION_TO_MENU_SYMBOL = {
+        item: "item",
+        skill: "skill",
+        equip: "equip",
+        status: "status",
+        formation: "formation",
+        options: "options",
+        save: "save",
+        goto_title: "gameEnd",
+        shutdown: "gameEnd",
+      };
+      const STANDARD_MENU_SYMBOLS = new Set([
+        "item",
+        "skill",
+        "equip",
+        "status",
+        "formation",
+        "options",
+        "save",
+        "gameEnd",
+      ]);
+
+      const _Window_MenuCommand_makeCommandList = Window_MenuCommand.prototype.makeCommandList;
+      Window_MenuCommand.prototype.makeCommandList = function () {
+        _Window_MenuCommand_makeCommandList.call(this);
+        const page = MZUI.getPageByScene("Scene_Menu");
+        const cmdWin = MZUI.findNativeSlotNode("Scene_Menu", "menu_command");
+        if (!page || !cmdWin || !Array.isArray(this._list)) return;
+
+        const childButtons = page.nodes
+          .filter((n) => n.parentId === cmdWin.id && n.type === "button" && MZUI.evalCondition(n.visibleCondition));
+        if (childButtons.length === 0) return;
+
+        const bySymbol = new Map();
+        const orderedSymbols = [];
+        for (const btn of childButtons) {
+          if (btn.action && btn.action.type === "native_scene") {
+            const sym = ACTION_TO_MENU_SYMBOL[btn.action.action];
+            if (sym) {
+              bySymbol.set(sym, btn);
+              if (!orderedSymbols.includes(sym)) orderedSymbols.push(sym);
+            }
+          }
+        }
+
+        const existingBySymbol = new Map();
+        const thirdPartyCommands = [];
+        for (const cmd of this._list) {
+          if (STANDARD_MENU_SYMBOLS.has(cmd.symbol)) {
+            existingBySymbol.set(cmd.symbol, cmd);
+          } else {
+            // Preserve all 3rd-party plugin commands untouched
+            thirdPartyCommands.push(cmd);
+          }
+        }
+
+        const nextList = [];
+        for (const sym of orderedSymbols) {
+          const orig = existingBySymbol.get(sym);
+          const btn = bySymbol.get(sym);
+          if (!orig || !btn) continue;
+          nextList.push(
+            Object.assign({}, orig, {
+              name: btn.text || orig.name,
+              _mzuiTextColor: btn.style && btn.style.textColor ? btn.style.textColor : null,
+              _mzuiTextAlign: btn.style && btn.style.textAlign ? btn.style.textAlign : null,
+            })
+          );
+        }
+        for (const thirdParty of thirdPartyCommands) {
+          nextList.push(thirdParty);
+        }
+        this._list = nextList;
+      };
+
+      const _Window_MenuCommand_drawItem = Window_MenuCommand.prototype.drawItem;
+      Window_MenuCommand.prototype.drawItem = function (index) {
+        const cmd = this._list && this._list[index];
+        if (cmd && cmd._mzuiTextColor) {
+          const rect = this.itemLineRect(index);
+          const align = cmd._mzuiTextAlign || this.itemTextAlign();
+          this.changeTextColor(MZUI.resolveColor(cmd._mzuiTextColor));
+          this.changePaintOpacity(this.isCommandEnabled(index));
+          this.drawText(this.commandName(index), rect.x, rect.y, rect.width, align);
+          this.resetTextColor();
+          return;
+        }
+        if (_Window_MenuCommand_drawItem) {
+          _Window_MenuCommand_drawItem.call(this, index);
+        }
+      };
+    }
+  }
+
+  window.MZUI_Studio_Runtime = MZUI;
+  window.Scene_MZUI_Custom = Scene_MZUI_Custom;
+})();
+`;
+}
+
+export function compileMZRuntimePlugin(
+  project: MZUIProject,
+  options: CompileOptions = {}
+): CompileResult {
+  const filename = options.pluginName || 'MZ_CustomUI_Runtime.js';
+  const code = generateFixedRuntimePlugin(options);
+  const dataJson = serializeCustomUIJson(project);
+  const totalNodes = project.pages.reduce((sum, p) => sum + p.nodes.length, 0);
+  const customPages = project.pages.filter((p) => !p.isBuiltIn).length;
+
+  return {
+    filename,
+    code,
+    dataFilename: 'CustomUI.json',
+    dataJson,
+    stats: {
+      pageCount: project.pages.length,
+      nodeCount: totalNodes,
+      customPageCount: customPages,
+      runtimeBytes: new TextEncoder().encode(code).length,
+      dataBytes: new TextEncoder().encode(dataJson).length,
+    },
+  };
+}

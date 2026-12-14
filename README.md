@@ -1,0 +1,130 @@
+# MZ UI Studio
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![CI](https://github.com/eggeggegg02-dot/mz-ui-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/eggeggegg02-dot/mz-ui-studio/actions/workflows/ci.yml)
+[![Version](https://img.shields.io/badge/release-v0.2.0--beta.1-orange.svg)](https://github.com/eggeggegg02-dot/mz-ui-studio/releases)
+
+**Open-source, 100% client-side, zero-AI-API visual UI framework editor and native plugin compiler for RPG Maker MZ.**
+
+> 🌐 **Live Demo (GitHub Pages)**: [https://eggeggegg02-dot.github.io/mz-ui-studio/](https://eggeggegg02-dot.github.io/mz-ui-studio/)
+> *(Switch languages anytime via the top-right Globe menu: **EN** / **繁體中文** / **日本語**, or via URL `?lang=en`, `?lang=zh-TW`, `?lang=ja`.)*
+
+---
+
+## Why MZ UI Studio?
+
+- **100% Browser-Local & Private**: Mount your local RPG Maker MZ folder directly in browser memory—zero cloud uploads, zero backend, zero telemetry, zero AI API keys.
+- **Native-First Runtime (`v2.0` Decoupled Architecture)**: Edit with modern Flexbox/anchor layout guides in the browser, and export a clean, project-agnostic `MZ_CustomUI_Runtime.js` plus a standalone `data/CustomUI.json`.
+- **High Third-Party Plugin Compatibility**: `Scene_Menu` preserves native `Window_MenuCommand`, `Window_Gold`, and `Window_MenuStatus` (including third-party `addOriginalCommands` hooks), while letting you recolor commands or detach buttons onto custom overlays without Stencil Mask blackouts.
+- **Lossless Surgical Patch**: Optionally export safe patches for `System.json` (resolution sync) and `CommonEvents.json` (strictly preserving index `0: null` and existing events) with a pre-export Diff preview.
+
+---
+
+## 2-Step Installation in RPG Maker MZ
+
+1. **Install the Runtime Plugin (once)**
+   - Export and copy `MZ_CustomUI_Runtime.js` into your project's `js/plugins/` folder.
+   - Enable `MZ_CustomUI_Runtime` in the RPG Maker MZ **Plugin Manager**.
+2. **Drop Your Layout Data (anytime you tweak the UI)**
+   - Export and copy `CustomUI.json` into your project's `data/CustomUI.json`.
+   - Whenever you adjust layouts, colors, or bindings later, **you only need to replace `data/CustomUI.json`**—no need to reinstall or reconfigure the plugin.
+
+*(If `data/CustomUI.json` is missing, the runtime gracefully falls back to the native RPG Maker MZ UI without crashing.)*
+
+---
+
+## Key Features
+
+- **4 Core UI Modules + Unlimited Custom Subpages**
+  - **Title & Boot** (`Scene_Title`, custom popups/subpages)
+  - **Map HUD** (`Scene_Map` overlay: HP/MP/TP gauges, Gold, Map Name, Quest variable, Quick buttons)
+  - **Main Menu Hub** (`Scene_Menu`: Native-First command bar, party cards, gold/location/playtime, detached buttons)
+  - **Core Systems** (`Scene_Status`, `Scene_Equip`, `Scene_Item`, `Scene_Skill`, `Scene_Options` / `Save` / `Load`)
+- **Three-View Workspace**: Hierarchy Tree View, Column Flow View, and WYSIWYG Canvas View (drag, 8-way resize, smart snap guides, Flexbox/Grid containers, `816×624` / `1280×720` / `1920×1080` presets, out-of-bounds & overlap alerts).
+- **Interactive Playtest Simulator**: Preview page transitions, keyboard arrow / Enter / Esc focus stack, and live mock Switches/Variables/HP/Gold inside the browser.
+- **Theme Presets**: 5 built-in RPG color palettes with one-click whole-project or per-page application.
+- **3-Language UI (`en` / `zh-TW` / `ja`)**: Production builds default to English (`en`); local dev defaults to Traditional Chinese (`zh-TW`); remembers your choice in `localStorage`.
+
+---
+
+## Beta Status & Known Limitations (`v0.2.0-beta.1`)
+
+This is an **early public beta** verified on **RPG Maker MZ 1.10.0**. Please note the current limitations before using in production:
+
+- **9-Slice & Custom Image Nodes**: `borderStyle: 'nine-slice'` and custom image node runtime rendering are planned for the next milestone.
+- **1D Focus Cycling**: Keyboard/gamepad navigation currently cycles focus in 1D list order (2D geometric neighbor navigation is on the roadmap).
+- **Undo / Redo**: Editor history stack and auto-save recovery are not yet implemented—save `.mzui.json` regularly.
+- **Native-First Scope**: Currently implemented for `Scene_Menu`; extending `nativeSlot` positioning to `Scene_Item` / `Skill` / `Equip` / `Status` / `Options` is planned next.
+
+> **Security Note (`custom_js`)**: Buttons support an optional `custom_js` action executed at runtime in RPG Maker MZ. Only import `.mzui.json` or `CustomUI.json` files from trusted sources, and review any `custom_js` snippets before running them in your project.
+
+---
+
+## Local Development
+
+```bash
+npm install
+npm run dev
+```
+
+On Windows, you can also double-click `start-editor.bat` (or `啟動編輯器.bat`) to launch the local dev server automatically.
+
+### Verification & Tests
+
+```bash
+npm run typecheck   # TypeScript strict check
+npm run test        # Vitest unit & integration tests
+npm run build       # Production build (dist/)
+npm run verify      # Run all checks above
+```
+
+*(Note: `tests/mzRuntimeIntegration.test.ts` runs 7 extra real-engine integration tests when a local RPG Maker MZ `rmmz_scenes.js` is present, and automatically skips them in CI without requiring paid MZ files.)*
+
+---
+
+## Documentation & Clean-Room Audit
+
+- [Development Iteration & Clean-Room Audit Log (繁體中文)](docs/DEV_ITERATION_HISTORY.md)
+- **Clean-Room Statement**: 100% original codebase under the [MIT License](LICENSE). Contains zero paid RPG Maker MZ assets (`rmmz_*.js`, `Window.png`, titles, etc.) and zero third-party commercial plugin code.
+
+---
+
+<details>
+<summary>🇹🇼 繁體中文快速導覽（點此展開）</summary>
+
+### 這是什麼？
+**MZ UI Studio** 是一款 100% 純前端、免後端、零 AI API 依賴的 **RPG Maker MZ 視覺化 UI 框架編輯器與原生插件編譯器**。
+
+### 兩步驟安裝到 RPG Maker MZ
+1. **安裝固定插件（僅需一次）**：匯出 `MZ_CustomUI_Runtime.js` 放入專案的 `js/plugins/`，並在插件管理器啟用。
+2. **替換版面設計檔（隨時更新）**：匯出 `CustomUI.json` 放入 `data/CustomUI.json`。日後調整版面、配色或按鈕，只需覆蓋 `data/CustomUI.json`。
+
+### 本機啟動
+- Windows 可直接雙擊 `啟動編輯器.bat`（或 `start-editor.bat`）。
+- 開發模式（`npm run dev`）預設為繁體中文介面；公開線上版（GitHub Pages）預設英文，可於右上角地球圖示一鍵切換繁中／日文／英文。
+
+### 回報問題與建議
+歡迎至 [GitHub Issues](https://github.com/eggeggegg02-dot/mz-ui-studio/issues) 回報 RPG Maker MZ 版本、第三方插件相容性問題或功能許願。
+
+</details>
+
+<details>
+<summary>🇯🇵 日本語クイックガイド（クリックして展開）</summary>
+
+### MZ UI Studio とは？
+**MZ UI Studio** は、100% ブラウザローカルで動作する **RPGツクールMZ 向けのオープンソース・ビジュアルUIエディタ＆ネイティブプラグインコンパイラ** です（サーバー送信・AI API なし）。
+
+### RPGツクールMZ への導入（2ステップ）
+1. **ランタイムプラグインを導入（初回のみ）**：エクスポートした `MZ_CustomUI_Runtime.js` を `js/plugins/` に配置し、プラグイン管理で ON にします。
+2. **レイアウトデータを配置（更新時はこれだけ）**：エクスポートした `CustomUI.json` を `data/CustomUI.json` に配置します。以降のUI調整は `CustomUI.json` の差し替えだけで反映されます。
+
+### 言語切り替え
+右上の地球アイコンから **English / 繁體中文 / 日本語** をいつでも切り替えられます（URL パラメータ `?lang=ja` 対応）。
+
+</details>
+
+---
+
+## License
+
+[MIT License](LICENSE) © 2026 MZ UI Studio Contributors

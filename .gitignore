@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.vite/
+*.local
+*.log
+*.bak
+.env
+.env.*
+.DS_Store
+Thumbs.db
+
+# Internal local handoff notes (kept local only)
+/HANDOFF_REVIEW.md
+/HANDOFF_TO_ANTIGRAVITY_GITHUB.md
+/DEV_ITERATION_HISTORY.md
