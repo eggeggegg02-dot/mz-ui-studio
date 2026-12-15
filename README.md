@@ -87,6 +87,12 @@ npm run verify      # Run all checks above
 - [Development Iteration & Clean-Room Audit Log (繁體中文)](docs/DEV_ITERATION_HISTORY.md)
 - **Clean-Room Statement**: 100% original codebase under the [MIT License](LICENSE). Contains zero paid RPG Maker MZ assets (`rmmz_*.js`, `Window.png`, titles, etc.) and zero third-party commercial plugin code.
 
+## AI-Assisted Notice / AI 輔助開發聲明 / AI支援に関するお知らせ
+
+- Note: The editor codebase, native runtime compiler, and trilingual documentation were developed with AI assistance and tested on RPG Maker MZ 1.10.0 by the author.
+- ※ 本專案編輯器程式碼、原生執行期編譯器與三語文件由作者結合 AI 輔助開發並經 RPG Maker MZ 1.10.0 實機驗證。
+- ※ 本プロジェクトのエディタコード・ネイティブランタイムコンパイラ・三言語ドキュメントはAI支援を活用し、作者による RPGツクールMZ 1.10.0 実機検証を経て制作しています。
+
 ---
 
 <details>
