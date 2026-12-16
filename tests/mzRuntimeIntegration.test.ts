@@ -5,11 +5,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { createDefaultProject } from '../src/core/defaultTemplates';
 import { compileMZRuntimePlugin } from '../src/core/mzCompiler';
 
-const PROJECT1_SCENES_PATH = path.resolve(__dirname, '../../game-mz/Project1/js/rmmz_scenes.js');
-const HAS_PROJECT1 = fs.existsSync(PROJECT1_SCENES_PATH);
+const MZ_PROJECT_DIR = process.env.MZ_PROJECT_DIR?.trim();
+const MZ_SCENES_PATH = MZ_PROJECT_DIR
+  ? path.resolve(MZ_PROJECT_DIR, 'js/rmmz_scenes.js')
+  : '';
+const HAS_MZ_PROJECT = Boolean(MZ_SCENES_PATH && fs.existsSync(MZ_SCENES_PATH));
 
 function createRealMZSandbox(projectOverride?: ReturnType<typeof createDefaultProject>) {
-  const rmmzScenesCode = fs.readFileSync(PROJECT1_SCENES_PATH, 'utf-8');
+  const rmmzScenesCode = fs.readFileSync(MZ_SCENES_PATH, 'utf-8');
   const project = projectOverride ?? createDefaultProject();
   const compiled = compileMZRuntimePlugin(project);
   const runtimeCode = compiled.code;
@@ -338,7 +341,7 @@ function createRealMZSandbox(projectOverride?: ReturnType<typeof createDefaultPr
   };
 }
 
-describe.skipIf(!HAS_PROJECT1)('MZ 1.10.0 Real rmmz_scenes.js + Runtime Integration (v2 Native-First & Decoupled)', () => {
+describe.skipIf(!HAS_MZ_PROJECT)('MZ 1.10.0 Real rmmz_scenes.js + Runtime Integration (v2 Native-First & Decoupled)', () => {
   it('1. Native-First Scene_Menu preserves native windows, calls _statusWindow.refresh(), and applies configured Rects & opacity', () => {
     const { ctx, spies } = createRealMZSandbox();
     const SceneMenu = ctx.Scene_Menu as new () => {

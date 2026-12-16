@@ -53,7 +53,7 @@
   - `src/core/__tests__/mzParser.test.ts`（6 tests）：MZ 專案解析與舊版 `nativeSlot` 遷移
   - `src/core/__tests__/schemaValidator.test.ts`（5 tests）：邊界檢查、重疊偵測與座標換算
   - `tests/i18n.test.ts`（4 tests）：中／日／英三語鍵值一致性、非空檢查與變數插值
-  - `tests/mzRuntimeIntegration.test.ts`（7 tests）：載入真實 RPG Maker MZ 1.10.0 `rmmz_scenes.js` 驗證標題／HUD／主選單 Native-First 整合（於無本機 MZ 專案之 CI 環境透過 `HAS_PROJECT1` 自動優雅跳過，不影響公開 CI 綠燈）
+  - `tests/mzRuntimeIntegration.test.ts`（7 tests）：載入真實 RPG Maker MZ 1.10.0 `rmmz_scenes.js` 驗證標題／HUD／主選單 Native-First 整合（透過環境變數 `MZ_PROJECT_DIR` 啟用；未設定或於無本機 MZ 專案之 CI 環境透過 `HAS_MZ_PROJECT` 自動優雅跳過，不影響公開 CI 綠燈）
 - **正式版建置（`vite build`）**：通過（`base: './'`，可直接部署至 GitHub Pages 子路徑）
 - **實機遊戲驗證**：已於 RPG Maker MZ 1.10.0 空白基準專案確認標題、地圖 HUD、主選單中樞（含按鈕改色與拖離獨立定位）運作正常。
 

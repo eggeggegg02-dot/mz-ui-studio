@@ -78,7 +78,7 @@ npm run build       # Production build (dist/)
 npm run verify      # Run all checks above
 ```
 
-*(Note: `tests/mzRuntimeIntegration.test.ts` runs 7 extra real-engine integration tests when a local RPG Maker MZ `rmmz_scenes.js` is present, and automatically skips them in CI without requiring paid MZ files.)*
+*(Note: `tests/mzRuntimeIntegration.test.ts` runs 7 extra real-engine integration tests when `MZ_PROJECT_DIR` points to a local RPG Maker MZ project containing `js/rmmz_scenes.js`, e.g. `MZ_PROJECT_DIR=/path/to/your/mz-project npm run test`. When unset—such as in GitHub Actions CI—those 7 tests are skipped automatically without requiring paid MZ files.)*
 
 ---
 
