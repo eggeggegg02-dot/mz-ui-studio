@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { ExportModal } from './components/ExportModal';
 import { ImportModal } from './components/ImportModal';
 import { InspectorPanel } from './components/InspectorPanel';
@@ -13,6 +13,29 @@ import { useStudioStore } from './store/useStudioStore';
 
 export const App: React.FC = () => {
   const viewMode = useStudioStore((s) => s.viewMode);
+  const simulatorOpen = useStudioStore((s) => s.simulatorOpen);
+  const undo = useStudioStore((s) => s.undo);
+  const redo = useStudioStore((s) => s.redo);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (simulatorOpen) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        undo();
+      } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
+        e.preventDefault();
+        redo();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [simulatorOpen, undo, redo]);
 
   return (
     <div className="h-screen w-screen flex flex-col bg-studio-bg text-slate-100 overflow-hidden">

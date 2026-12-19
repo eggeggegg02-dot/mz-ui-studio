@@ -23,6 +23,7 @@ export const ExportModal: React.FC = () => {
   const [enableTitle, setEnableTitle] = useState(true);
   const [enableHud, setEnableHud] = useState(true);
   const [enableMenu, setEnableMenu] = useState(true);
+  const [enableSubScenes, setEnableSubScenes] = useState(true);
 
   const [syncResolution, setSyncResolution] = useState(true);
   const [syncUiArea, setSyncUiArea] = useState(false);
@@ -35,8 +36,9 @@ export const ExportModal: React.FC = () => {
         enableTitleOverride: enableTitle,
         enableMapHud: enableHud,
         enableMenuPositioning: enableMenu,
+        enableSubScenePositioning: enableSubScenes,
       }),
-    [project, enableTitle, enableHud, enableMenu]
+    [project, enableTitle, enableHud, enableMenu, enableSubScenes]
   );
 
   const systemPatch = useMemo(() => {
@@ -119,7 +121,7 @@ export const ExportModal: React.FC = () => {
         <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
           {tab === 'plugin' && (
             <>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <label className="flex items-center gap-2 p-2.5 rounded bg-studio-bg border border-studio-border cursor-pointer">
                   <input type="checkbox" checked={enableTitle} onChange={(e) => setEnableTitle(e.target.checked)} className="accent-indigo-500" />
                   <span>{t('optTitleOverride')}</span>
@@ -131,6 +133,10 @@ export const ExportModal: React.FC = () => {
                 <label className="flex items-center gap-2 p-2.5 rounded bg-studio-bg border border-studio-border cursor-pointer">
                   <input type="checkbox" checked={enableMenu} onChange={(e) => setEnableMenu(e.target.checked)} className="accent-indigo-500" />
                   <span>{t('optMenuPos')}</span>
+                </label>
+                <label className="flex items-center gap-2 p-2.5 rounded bg-studio-bg border border-studio-border cursor-pointer">
+                  <input type="checkbox" checked={enableSubScenes} onChange={(e) => setEnableSubScenes(e.target.checked)} className="accent-indigo-500" />
+                  <span>{t('optSubScenePos')}</span>
                 </label>
               </div>
 

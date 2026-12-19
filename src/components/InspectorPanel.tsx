@@ -1,5 +1,6 @@
-import React from 'react';
-import { Trash2 } from 'lucide-react';
+import React, { useRef } from 'react';
+import { Image as ImageIcon, Trash2, Upload } from 'lucide-react';
+import { normalizeMzImagePath } from '../core/imageAssets';
 import { MZ_SYSTEM_COLORS } from '../core/mzColors';
 import type { TranslationKeys } from '../i18n';
 import { useI18n } from '../i18n/useI18n';
@@ -11,11 +12,48 @@ import type {
   CompareOperator,
   DataBindingSource,
   FlexDirection,
+  ImageFitMode,
+  MZSceneTarget,
   NativeActionId,
   NativeWindowSlot,
   PositionMode,
   TextAlign,
 } from '../types/schema';
+
+const SCENE_NATIVE_SLOT_OPTIONS: Partial<
+  Record<MZSceneTarget, Array<{ value: NativeWindowSlot; labelKey: TranslationKeys }>>
+> = {
+  Scene_Menu: [
+    { value: 'menu_command', labelKey: 'nativeSlotMenuCmd' },
+    { value: 'menu_gold', labelKey: 'nativeSlotMenuGold' },
+    { value: 'menu_status', labelKey: 'nativeSlotMenuStatus' },
+  ],
+  Scene_Item: [
+    { value: 'item_help', labelKey: 'nativeSlotItemHelp' },
+    { value: 'item_category', labelKey: 'nativeSlotItemCategory' },
+    { value: 'item_list', labelKey: 'nativeSlotItemList' },
+  ],
+  Scene_Skill: [
+    { value: 'skill_help', labelKey: 'nativeSlotSkillHelp' },
+    { value: 'skill_type', labelKey: 'nativeSlotSkillType' },
+    { value: 'skill_status', labelKey: 'nativeSlotSkillStatus' },
+    { value: 'skill_list', labelKey: 'nativeSlotSkillList' },
+  ],
+  Scene_Equip: [
+    { value: 'equip_help', labelKey: 'nativeSlotEquipHelp' },
+    { value: 'equip_status', labelKey: 'nativeSlotEquipStatus' },
+    { value: 'equip_command', labelKey: 'nativeSlotEquipCommand' },
+    { value: 'equip_slot', labelKey: 'nativeSlotEquipSlot' },
+    { value: 'equip_item', labelKey: 'nativeSlotEquipItem' },
+  ],
+  Scene_Status: [
+    { value: 'status_main', labelKey: 'nativeSlotStatusMain' },
+    { value: 'status_params', labelKey: 'nativeSlotStatusParams' },
+    { value: 'status_equip', labelKey: 'nativeSlotStatusEquip' },
+    { value: 'status_profile', labelKey: 'nativeSlotStatusProfile' },
+  ],
+  Scene_Options: [{ value: 'options_list', labelKey: 'nativeSlotOptionsList' }],
+};
 
 const ANCHORS: { value: AnchorPreset; labelKey: TranslationKeys }[] = [
   { value: 'top-left', labelKey: 'anchorTopLeft' },
@@ -60,10 +98,37 @@ const DATA_SOURCES: { value: DataBindingSource; labelKey: TranslationKeys }[] = 
 ];
 
 export const InspectorPanel: React.FC = () => {
-  const { project, mzData, activePageId, selectedNodeId, updateNode, deleteNode } = useStudioStore();
+  const { project, mzData, activePageId, selectedNodeId, updateNode, deleteNode, registerImageAsset } = useStudioStore();
   const { t } = useI18n();
+  const imageUploadRef = useRef<HTMLInputElement>(null);
+  const nineSliceUploadRef = useRef<HTMLInputElement>(null);
+  const availableImages = Object.keys(mzData.imageAssets || {}).sort();
   const page = project.pages.find((p) => p.id === activePageId);
   const node = page?.nodes.find((n) => n.id === selectedNodeId);
+
+  const handleLocalPngUpload = (
+    file: File | undefined,
+    target: 'imagePath' | 'nineSliceImage'
+  ) => {
+    if (!file || !node) return;
+    const folder = target === 'nineSliceImage' ? 'img/system/' : 'img/pictures/';
+    const parsed = normalizeMzImagePath(`${folder}${file.name}`);
+    if (!parsed) return;
+    const url = URL.createObjectURL(file);
+    registerImageAsset(parsed.canonical, url);
+    if (target === 'imagePath') {
+      updateNode(node.id, (n) => ({ ...n, imagePath: parsed.canonical }));
+    } else {
+      updateNode(node.id, (n) => ({
+        ...n,
+        style: {
+          ...n.style,
+          nineSliceImage: parsed.canonical,
+          nineSliceBorder: n.style.nineSliceBorder ?? 16,
+        },
+      }));
+    }
+  };
 
   if (!page || !node) {
     return (
@@ -156,31 +221,34 @@ export const InspectorPanel: React.FC = () => {
               </label>
             </div>
 
-            {page.targetScene === 'Scene_Menu' && node.type === 'window' && (
-              <label className="block p-2 rounded bg-indigo-500/10 border border-indigo-500/30">
-                <span className="text-[11px] font-medium text-indigo-300 block">
-                  {t('nativeSlotTitle')}
-                </span>
-                <select
-                  value={node.nativeSlot ?? ''}
-                  onChange={(e) =>
-                    updateNode(node.id, (n) => ({
-                      ...n,
-                      nativeSlot: (e.target.value || undefined) as NativeWindowSlot | undefined,
-                    }))
-                  }
-                  className="mt-1 w-full bg-studio-bg border border-studio-border rounded px-2 py-1 text-slate-100"
-                >
-                  <option value="">{t('nativeSlotNone')}</option>
-                  <option value="menu_command">{t('nativeSlotMenuCmd')}</option>
-                  <option value="menu_gold">{t('nativeSlotMenuGold')}</option>
-                  <option value="menu_status">{t('nativeSlotMenuStatus')}</option>
-                </select>
-                <span className="text-[10px] text-slate-400 mt-1 block">
-                  {t('nativeSlotHint')}
-                </span>
-              </label>
-            )}
+            {SCENE_NATIVE_SLOT_OPTIONS[page.targetScene] &&
+              (node.type === 'window' || node.type === 'list') && (
+                <label className="block p-2 rounded bg-indigo-500/10 border border-indigo-500/30">
+                  <span className="text-[11px] font-medium text-indigo-300 block">
+                    {t('nativeSlotTitle')}
+                  </span>
+                  <select
+                    value={node.nativeSlot ?? ''}
+                    onChange={(e) =>
+                      updateNode(node.id, (n) => ({
+                        ...n,
+                        nativeSlot: (e.target.value || undefined) as NativeWindowSlot | undefined,
+                      }))
+                    }
+                    className="mt-1 w-full bg-studio-bg border border-studio-border rounded px-2 py-1 text-slate-100"
+                  >
+                    <option value="">{t('nativeSlotNone')}</option>
+                    {SCENE_NATIVE_SLOT_OPTIONS[page.targetScene]!.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {t(opt.labelKey)}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-[10px] text-slate-400 mt-1 block">
+                    {t('nativeSlotHint')}
+                  </span>
+                </label>
+              )}
 
             {/* Visible Condition */}
             <div className="p-2 rounded bg-studio-bg/70 border border-studio-border/60 space-y-1.5">
@@ -419,7 +487,12 @@ export const InspectorPanel: React.FC = () => {
                 onChange={(e) =>
                   updateNode(node.id, (n) => ({
                     ...n,
-                    style: { ...n.style, borderStyle: e.target.value as BorderStyle },
+                    style: {
+                      ...n.style,
+                      borderStyle: e.target.value as BorderStyle,
+                      nineSliceBorder:
+                        e.target.value === 'nine-slice' ? n.style.nineSliceBorder ?? 16 : n.style.nineSliceBorder,
+                    },
                   }))
                 }
                 className="mt-0.5 w-full bg-studio-bg border border-studio-border rounded px-2 py-1 text-slate-100"
@@ -449,6 +522,127 @@ export const InspectorPanel: React.FC = () => {
               />
             </label>
           </div>
+
+          <datalist id="mzui-image-assets">
+            {availableImages.map((imgPath) => (
+              <option key={imgPath} value={imgPath} />
+            ))}
+          </datalist>
+
+          {node.style.borderStyle === 'nine-slice' && (
+            <div className="p-2 rounded bg-indigo-500/10 border border-indigo-500/30 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-indigo-300 flex items-center gap-1">
+                  <ImageIcon className="w-3.5 h-3.5" />
+                  {t('nineSliceImageLabel')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => nineSliceUploadRef.current?.click()}
+                  className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-600/80 hover:bg-indigo-500 text-[10px] text-white"
+                >
+                  <Upload className="w-3 h-3" />
+                  {t('uploadLocalPngBtn')}
+                </button>
+                <input
+                  ref={nineSliceUploadRef}
+                  type="file"
+                  accept="image/png,image/webp,image/jpeg"
+                  className="hidden"
+                  onChange={(e) => {
+                    handleLocalPngUpload(e.target.files?.[0], 'nineSliceImage');
+                    e.target.value = '';
+                  }}
+                />
+              </div>
+              <input
+                type="text"
+                list="mzui-image-assets"
+                value={node.style.nineSliceImage ?? ''}
+                placeholder="img/system/Window.png"
+                onChange={(e) =>
+                  updateNode(node.id, (n) => ({
+                    ...n,
+                    style: { ...n.style, nineSliceImage: e.target.value },
+                  }))
+                }
+                className="w-full bg-studio-bg border border-studio-border rounded px-2 py-1 text-slate-100 font-mono text-[11px]"
+              />
+              <label className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-400">{t('nineSliceBorderLabel')}</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={128}
+                  value={node.style.nineSliceBorder ?? 16}
+                  onChange={(e) =>
+                    updateNode(node.id, (n) => ({
+                      ...n,
+                      style: { ...n.style, nineSliceBorder: Math.max(0, Number(e.target.value) || 0) },
+                    }))
+                  }
+                  className="w-20 bg-studio-bg border border-studio-border rounded px-2 py-0.5 text-slate-100 text-right"
+                />
+              </label>
+              <p className="text-[10px] text-slate-400 leading-snug">{t('nineSliceHint')}</p>
+            </div>
+          )}
+
+          {node.type === 'image' && (
+            <div className="p-2 rounded bg-emerald-500/10 border border-emerald-500/30 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-emerald-300 flex items-center gap-1">
+                  <ImageIcon className="w-3.5 h-3.5" />
+                  {t('imageAssetLabel')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => imageUploadRef.current?.click()}
+                  className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-600/80 hover:bg-emerald-500 text-[10px] text-white"
+                >
+                  <Upload className="w-3 h-3" />
+                  {t('uploadLocalPngBtn')}
+                </button>
+                <input
+                  ref={imageUploadRef}
+                  type="file"
+                  accept="image/png,image/webp,image/jpeg"
+                  className="hidden"
+                  onChange={(e) => {
+                    handleLocalPngUpload(e.target.files?.[0], 'imagePath');
+                    e.target.value = '';
+                  }}
+                />
+              </div>
+              <input
+                type="text"
+                list="mzui-image-assets"
+                value={node.imagePath ?? ''}
+                placeholder={t('imagePathPlaceholder')}
+                onChange={(e) =>
+                  updateNode(node.id, (n) => ({ ...n, imagePath: e.target.value }))
+                }
+                className="w-full bg-studio-bg border border-studio-border rounded px-2 py-1 text-slate-100 font-mono text-[11px]"
+              />
+              <label className="block">
+                <span className="text-[11px] text-slate-400">{t('imageFitLabel')}</span>
+                <select
+                  value={node.style.imageFit ?? 'contain'}
+                  onChange={(e) =>
+                    updateNode(node.id, (n) => ({
+                      ...n,
+                      style: { ...n.style, imageFit: e.target.value as ImageFitMode },
+                    }))
+                  }
+                  className="mt-0.5 w-full bg-studio-bg border border-studio-border rounded px-2 py-1 text-slate-100"
+                >
+                  <option value="contain">{t('fitContain')}</option>
+                  <option value="cover">{t('fitCover')}</option>
+                  <option value="fill">{t('fitFill')}</option>
+                </select>
+              </label>
+            </div>
+          )}
 
           <div className="grid grid-cols-3 gap-1.5">
             <label className="block">

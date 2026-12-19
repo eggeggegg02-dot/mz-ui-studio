@@ -1,5 +1,11 @@
 import { create } from 'zustand';
 import { createDefaultLayout, createDefaultPages, createDefaultProject, createDefaultStyle } from '../core/defaultTemplates';
+import {
+  clearAutosaveProject,
+  loadAutosaveProject,
+  MAX_HISTORY,
+  saveAutosaveProject,
+} from '../core/historyStorage';
 import { createSampleMZProjectData } from '../core/mzParser';
 import { validateProject } from '../core/schemaValidator';
 import { applyThemeToNode, type UIThemePreset } from '../core/themePresets';
@@ -28,6 +34,11 @@ interface StudioState {
   themeModalOpen: boolean;
   simulatorOpen: boolean;
   exportModalOpen: boolean;
+  past: MZUIProject[];
+  future: MZUIProject[];
+  lastSavedAt: string | null;
+  restoredFromAutosave: boolean;
+  _isBatchingHistory: boolean;
 
   setViewMode: (mode: StudioViewMode) => void;
   setResolution: (res: ResolutionPreset) => void;
@@ -40,8 +51,15 @@ interface StudioState {
   setSimulatorOpen: (open: boolean) => void;
   setExportModalOpen: (open: boolean) => void;
 
+  undo: () => void;
+  redo: () => void;
+  beginHistoryBatch: () => void;
+  endHistoryBatch: () => void;
+  clearAutosaveAndReset: () => void;
+
   setProjectName: (name: string) => void;
   setMZData: (data: ImportedMZProjectData) => void;
+  registerImageAsset: (canonicalPath: string, previewUrl: string) => void;
   loadProjectJson: (rawJson: string) => { ok: boolean; error?: string };
   exportProjectJson: () => string;
 
@@ -70,7 +88,29 @@ const NODE_TYPE_LABELS: Record<UINodeType, string> = {
   list: '捲動清單',
 };
 
-const initialProject = createDefaultProject();
+const autosaveSnapshot = loadAutosaveProject();
+const initialProject = autosaveSnapshot ? autosaveSnapshot.project : createDefaultProject();
+
+function pushPast(past: MZUIProject[], snapshot: MZUIProject): MZUIProject[] {
+  const next = [...past, snapshot];
+  return next.length > MAX_HISTORY ? next.slice(next.length - MAX_HISTORY) : next;
+}
+
+function commitProjectUpdate(
+  state: StudioState,
+  nextProject: MZUIProject
+): Partial<StudioState> {
+  if (state._isBatchingHistory) {
+    return { project: nextProject };
+  }
+  const savedAt = saveAutosaveProject(nextProject);
+  return {
+    project: nextProject,
+    past: pushPast(state.past, state.project),
+    future: [],
+    lastSavedAt: savedAt ?? state.lastSavedAt,
+  };
+}
 
 export const useStudioStore = create<StudioState>((set, get) => ({
   project: initialProject,
@@ -85,6 +125,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   themeModalOpen: false,
   simulatorOpen: false,
   exportModalOpen: false,
+  past: [],
+  future: [],
+  lastSavedAt: autosaveSnapshot ? autosaveSnapshot.savedAt : null,
+  restoredFromAutosave: Boolean(autosaveSnapshot),
+  _isBatchingHistory: false,
 
   setViewMode: (viewMode) => set({ viewMode }),
   setLocale: (locale) => {
@@ -94,9 +139,100 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setResolution: (resolution) =>
     set((state) => ({
       resolution,
-      project: { ...state.project, targetResolution: resolution, updatedAt: new Date().toISOString() },
+      ...commitProjectUpdate(state, {
+        ...state.project,
+        targetResolution: resolution,
+        updatedAt: new Date().toISOString(),
+      }),
     })),
   setSnapEnabled: (snapEnabled) => set({ snapEnabled }),
+
+  undo: () =>
+    set((state) => {
+      if (state.past.length === 0) return state;
+      const previous = state.past[state.past.length - 1];
+      const nextPast = state.past.slice(0, -1);
+      const nextFuture = [state.project, ...state.future].slice(0, MAX_HISTORY);
+      const activePage =
+        previous.pages.find((p) => p.id === state.activePageId) ?? previous.pages[0];
+      const selectedStillExists = activePage?.nodes.some((n) => n.id === state.selectedNodeId);
+      const savedAt = saveAutosaveProject(previous);
+      return {
+        project: previous,
+        resolution: previous.targetResolution,
+        activePageId: activePage?.id ?? state.activePageId,
+        selectedNodeId: selectedStillExists
+          ? state.selectedNodeId
+          : activePage?.nodes[0]?.id ?? null,
+        past: nextPast,
+        future: nextFuture,
+        lastSavedAt: savedAt ?? state.lastSavedAt,
+        _isBatchingHistory: false,
+      };
+    }),
+
+  redo: () =>
+    set((state) => {
+      if (state.future.length === 0) return state;
+      const next = state.future[0];
+      const nextFuture = state.future.slice(1);
+      const nextPast = pushPast(state.past, state.project);
+      const activePage = next.pages.find((p) => p.id === state.activePageId) ?? next.pages[0];
+      const selectedStillExists = activePage?.nodes.some((n) => n.id === state.selectedNodeId);
+      const savedAt = saveAutosaveProject(next);
+      return {
+        project: next,
+        resolution: next.targetResolution,
+        activePageId: activePage?.id ?? state.activePageId,
+        selectedNodeId: selectedStillExists
+          ? state.selectedNodeId
+          : activePage?.nodes[0]?.id ?? null,
+        past: nextPast,
+        future: nextFuture,
+        lastSavedAt: savedAt ?? state.lastSavedAt,
+        _isBatchingHistory: false,
+      };
+    }),
+
+  beginHistoryBatch: () =>
+    set((state) => {
+      if (state._isBatchingHistory) return state;
+      return {
+        past: pushPast(state.past, state.project),
+        future: [],
+        _isBatchingHistory: true,
+      };
+    }),
+
+  endHistoryBatch: () =>
+    set((state) => {
+      if (!state._isBatchingHistory) return state;
+      const lastSnap = state.past[state.past.length - 1];
+      if (lastSnap === state.project) {
+        return {
+          past: state.past.slice(0, -1),
+          _isBatchingHistory: false,
+        };
+      }
+      const savedAt = saveAutosaveProject(state.project);
+      return {
+        _isBatchingHistory: false,
+        lastSavedAt: savedAt ?? state.lastSavedAt,
+      };
+    }),
+
+  clearAutosaveAndReset: () =>
+    set((state) => {
+      clearAutosaveProject();
+      const fresh = createDefaultProject();
+      return {
+        ...commitProjectUpdate(state, fresh),
+        resolution: fresh.targetResolution,
+        activePageId: fresh.pages[0].id,
+        selectedNodeId: fresh.pages[0].nodes[0]?.id ?? null,
+        restoredFromAutosave: false,
+      };
+    }),
 
   setActivePage: (activePageId) =>
     set((state) => {
@@ -114,8 +250,23 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setExportModalOpen: (exportModalOpen) => set({ exportModalOpen }),
 
   setProjectName: (name) =>
+    set((state) =>
+      commitProjectUpdate(state, {
+        ...state.project,
+        name,
+        updatedAt: new Date().toISOString(),
+      })
+    ),
+
+  registerImageAsset: (canonicalPath, previewUrl) =>
     set((state) => ({
-      project: { ...state.project, name, updatedAt: new Date().toISOString() },
+      mzData: {
+        ...state.mzData,
+        imageAssets: {
+          ...state.mzData.imageAssets,
+          [canonicalPath]: previewUrl,
+        },
+      },
     })),
 
   setMZData: (mzData) => {
@@ -177,12 +328,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         return { ok: false, error: check.issues.map((i) => i.message).join('；') };
       }
       const proj = parsed as MZUIProject;
-      set({
-        project: proj,
+      set((state) => ({
+        ...commitProjectUpdate(state, proj),
         activePageId: proj.pages[0].id,
         selectedNodeId: proj.pages[0].nodes[0]?.id ?? null,
         resolution: proj.targetResolution,
-      });
+      }));
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : '無效的 JSON 檔案' };
@@ -232,11 +383,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     };
 
     set((state) => ({
-      project: {
+      ...commitProjectUpdate(state, {
         ...state.project,
         updatedAt: new Date().toISOString(),
         pages: [...state.project.pages, newPage],
-      },
+      }),
       activePageId: pageId,
       selectedNodeId: rootWinId,
     }));
@@ -249,7 +400,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       const pages = state.project.pages.filter((p) => p.id !== pageId);
       const nextActive = state.activePageId === pageId ? pages[0].id : state.activePageId;
       return {
-        project: { ...state.project, pages, updatedAt: new Date().toISOString() },
+        ...commitProjectUpdate(state, { ...state.project, pages, updatedAt: new Date().toISOString() }),
         activePageId: nextActive,
         selectedNodeId: pages.find((p) => p.id === nextActive)?.nodes[0]?.id ?? null,
       };
@@ -262,7 +413,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       if (!matched) return state;
       const pages = state.project.pages.map((p) => (p.id === state.activePageId ? matched : p));
       return {
-        project: { ...state.project, pages, updatedAt: new Date().toISOString() },
+        ...commitProjectUpdate(state, { ...state.project, pages, updatedAt: new Date().toISOString() }),
         selectedNodeId: matched.nodes[0]?.id ?? null,
       };
     }),
@@ -276,9 +427,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           nodes: p.nodes.map((n) => applyThemeToNode(n, theme)),
         };
       });
-      return {
-        project: { ...state.project, pages, updatedAt: new Date().toISOString() },
-      };
+      return commitProjectUpdate(state, { ...state.project, pages, updatedAt: new Date().toISOString() });
     }),
 
   addNode: (type, parentId = null) =>
@@ -295,18 +444,20 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         layout: createDefaultLayout({
           x: isChild ? 0 : 40,
           y: isChild ? 0 : 40,
-          width: type === 'button' ? 180 : type === 'text' ? 200 : type === 'gauge' ? 200 : 280,
-          height: type === 'button' ? 42 : type === 'text' ? 32 : type === 'gauge' ? 24 : 160,
+          width: type === 'button' ? 180 : type === 'text' ? 200 : type === 'gauge' ? 200 : type === 'image' ? 160 : 280,
+          height: type === 'button' ? 42 : type === 'text' ? 32 : type === 'gauge' ? 24 : type === 'image' ? 160 : 160,
           flexDirection: type === 'container' || type === 'window' ? 'column' : 'none',
         }),
         style: createDefaultStyle({
-          borderStyle: type === 'text' || type === 'container' ? 'none' : type === 'button' ? 'rounded-solid' : 'windowskin',
-          backgroundColor: type === 'text' || type === 'container' ? 'transparent' : type === 'button' ? '#232c47' : '#1a2035',
+          borderStyle: type === 'text' || type === 'container' || type === 'image' ? 'none' : type === 'button' ? 'rounded-solid' : 'windowskin',
+          backgroundColor: type === 'text' || type === 'container' || type === 'image' ? 'transparent' : type === 'button' ? '#232c47' : '#1a2035',
           textAlign: type === 'button' ? 'center' : 'left',
           gaugeColor1: type === 'gauge' ? '#e08040' : undefined,
           gaugeColor2: type === 'gauge' ? '#f0c040' : undefined,
+          imageFit: type === 'image' ? 'contain' : undefined,
         }),
         text: type === 'button' ? '按鈕文字' : type === 'text' ? '範例文字' : type === 'gauge' ? 'HP' : undefined,
+        imagePath: type === 'image' ? '' : undefined,
         action: { type: 'none' },
         dataBinding: type === 'gauge' ? { source: 'actor_hp', partyIndex: 1 } : { source: 'static' },
         listSource: type === 'list' ? 'custom' : undefined,
@@ -317,7 +468,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       );
 
       return {
-        project: { ...state.project, pages, updatedAt: new Date().toISOString() },
+        ...commitProjectUpdate(state, { ...state.project, pages, updatedAt: new Date().toISOString() }),
         selectedNodeId: newNodeId,
       };
     }),
@@ -331,9 +482,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           nodes: p.nodes.map((n) => (n.id === nodeId ? updater(n) : n)),
         };
       });
-      return {
-        project: { ...state.project, pages, updatedAt: new Date().toISOString() },
-      };
+      return commitProjectUpdate(state, { ...state.project, pages, updatedAt: new Date().toISOString() });
     }),
 
   deleteNode: (nodeId) =>
@@ -359,7 +508,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       const remaining = pages.find((p) => p.id === state.activePageId)?.nodes ?? [];
 
       return {
-        project: { ...state.project, pages, updatedAt: new Date().toISOString() },
+        ...commitProjectUpdate(state, { ...state.project, pages, updatedAt: new Date().toISOString() }),
         selectedNodeId: toRemove.has(state.selectedNodeId ?? '') ? remaining[0]?.id ?? null : state.selectedNodeId,
       };
     }),
@@ -387,7 +536,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       );
 
       return {
-        project: { ...state.project, pages, updatedAt: new Date().toISOString() },
+        ...commitProjectUpdate(state, { ...state.project, pages, updatedAt: new Date().toISOString() }),
         selectedNodeId: copyId,
       };
     }),

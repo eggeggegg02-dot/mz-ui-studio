@@ -255,6 +255,7 @@ export interface RawMZFileBundle {
   skillsJson?: string;
   windowSkinDataUrl?: string | null;
   titleBgDataUrl?: string | null;
+  imageAssets?: Record<string, string>;
   /** Primary v2 external design file: data/CustomUI.json */
   customUIJson?: string;
   /** @deprecated Legacy v1 embedded plugin fallback for one-time migration */
@@ -363,6 +364,11 @@ export function parseMZProjectBundle(bundle: RawMZFileBundle): ImportedMZProject
     }
   }
 
+  const imageAssets: Record<string, string> = { ...(bundle.imageAssets ?? {}) };
+  if (bundle.windowSkinDataUrl && !imageAssets['img/system/Window.png']) {
+    imageAssets['img/system/Window.png'] = bundle.windowSkinDataUrl;
+  }
+
   return {
     sourceLabel: bundle.sourceLabel || '本機匯入專案',
     importedAt: new Date().toISOString(),
@@ -373,6 +379,7 @@ export function parseMZProjectBundle(bundle: RawMZFileBundle): ImportedMZProject
     skills,
     windowSkinDataUrl: bundle.windowSkinDataUrl ?? null,
     titleBgDataUrl: bundle.titleBgDataUrl ?? null,
+    imageAssets,
     extractedUIProject,
     rawFiles: {
       systemJson: bundle.systemJson,
@@ -441,6 +448,7 @@ export function createSampleMZProjectData(): ImportedMZProjectData {
     ],
     windowSkinDataUrl: null,
     titleBgDataUrl: null,
+    imageAssets: {},
     extractedUIProject: null,
     rawFiles: {},
     loadedFileList: [],

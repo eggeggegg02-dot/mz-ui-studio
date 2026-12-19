@@ -5,6 +5,7 @@ export interface CompileOptions {
   enableTitleOverride?: boolean;
   enableMapHud?: boolean;
   enableMenuPositioning?: boolean;
+  enableSubScenePositioning?: boolean;
 }
 
 export interface CompileResult {
@@ -45,10 +46,11 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
   const enableTitle = options.enableTitleOverride ?? true;
   const enableHud = options.enableMapHud ?? true;
   const enableMenu = options.enableMenuPositioning ?? true;
+  const enableSubScenes = options.enableSubScenePositioning ?? true;
 
   return `/*:
  * @target MZ
- * @plugindesc [MZ UI Studio] Fixed Runtime Engine v2.0 — Loads data/CustomUI.json (Native-First, Zero Dependencies)
+ * @plugindesc [MZ UI Studio] Fixed Runtime Engine v2.3 — Loads data/CustomUI.json (Native-First All Scenes, Image & 9-Slice, 2D Spatial Focus, Zero Dependencies)
  * @author MZ UI Studio
  * @help
  * ============================================================================
@@ -82,6 +84,11 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
  * @text Enable Scene_Menu Native Window Positioning
  * @type boolean
  * @default ${enableMenu}
+ *
+ * @param enableSubScenePositioning
+ * @text Enable Sub-Scene Native Positioning (Item/Skill/Equip/Status/Options)
+ * @type boolean
+ * @default ${enableSubScenes}
  */
 
 (() => {
@@ -92,6 +99,7 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
   const ENABLE_TITLE_UI = PARAMS.enableTitleUI !== "false";
   const ENABLE_MAP_HUD = PARAMS.enableMapHud !== "false";
   const ENABLE_MENU_POSITIONING = PARAMS.enableMenuPositioning !== "false";
+  const ENABLE_SUBSCENE_POSITIONING = PARAMS.enableSubScenePositioning !== "false";
 
   // ==========================================================================
   // 0. Load External data/CustomUI.json Safely (Compatible with Battle/Event Test)
@@ -360,6 +368,107 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
       }
     },
 
+    parseImagePath(rawPath) {
+      if (!rawPath || typeof rawPath !== "string") return null;
+      let cleaned = rawPath.trim().split("\\\\").join("/");
+      while (cleaned.startsWith("/")) cleaned = cleaned.slice(1);
+      if (!cleaned || cleaned.includes("..")) return null;
+      const withoutExt = cleaned.replace(/\\.(png|webp|jpg|jpeg)$/i, "");
+      if (!withoutExt) return null;
+      const parts = withoutExt.split("/").filter(Boolean);
+      if (parts.length === 0) return null;
+      let folder;
+      let name;
+      if (parts.length === 1) {
+        folder = "img/pictures/";
+        name = parts[0];
+      } else if (parts[0].toLowerCase() === "img") {
+        if (parts.length < 3) {
+          folder = "img/pictures/";
+          name = parts[parts.length - 1];
+        } else {
+          name = parts[parts.length - 1];
+          folder = parts.slice(0, -1).join("/") + "/";
+        }
+      } else {
+        name = parts[parts.length - 1];
+        folder = "img/" + parts.slice(0, -1).join("/") + "/";
+      }
+      return { folder, name, canonical: folder + name + ".png" };
+    },
+
+    findSpatialNeighbor(buttons, rectMap, currentId, direction, wrap) {
+      if (!Array.isArray(buttons) || buttons.length === 0) return -1;
+      let currentIndex = -1;
+      for (let i = 0; i < buttons.length; i++) {
+        if (buttons[i] && buttons[i].id === currentId) {
+          currentIndex = i;
+          break;
+        }
+      }
+      if (currentIndex < 0) return 0;
+      if (buttons.length === 1) return currentIndex;
+
+      const curRect = rectMap && rectMap.get(buttons[currentIndex].id);
+      if (!curRect) return currentIndex;
+      const curCx = curRect.x + curRect.width / 2;
+      const curCy = curRect.y + curRect.height / 2;
+      const isVertical = direction === "up" || direction === "down";
+      const allowWrap = wrap !== false;
+
+      let bestForwardIdx = -1;
+      let bestForwardScore = Infinity;
+      let bestWrapIdx = -1;
+      let bestWrapScore = Infinity;
+
+      for (let i = 0; i < buttons.length; i++) {
+        if (i === currentIndex) continue;
+        const r = rectMap && rectMap.get(buttons[i].id);
+        if (!r) continue;
+        const cx = r.x + r.width / 2;
+        const cy = r.y + r.height / 2;
+        const dx = cx - curCx;
+        const dy = cy - curCy;
+
+        let primary = 0;
+        let cross = 0;
+        if (direction === "right") {
+          primary = dx;
+          cross = Math.abs(dy);
+        } else if (direction === "left") {
+          primary = -dx;
+          cross = Math.abs(dy);
+        } else if (direction === "down") {
+          primary = dy;
+          cross = Math.abs(dx);
+        } else {
+          primary = -dy;
+          cross = Math.abs(dx);
+        }
+
+        if (primary > 2) {
+          const overlapsCross = isVertical
+            ? r.x < curRect.x + curRect.width && r.x + r.width > curRect.x
+            : r.y < curRect.y + curRect.height && r.y + r.height > curRect.y;
+          const score = primary + cross * (overlapsCross ? 1.5 : 3.5);
+          if (score < bestForwardScore) {
+            bestForwardScore = score;
+            bestForwardIdx = i;
+          }
+        } else if (allowWrap && primary < -2) {
+          const wrapScore = cross * 4 + primary;
+          if (wrapScore < bestWrapScore) {
+            bestWrapScore = wrapScore;
+            bestWrapIdx = i;
+          }
+        }
+      }
+
+      if (bestForwardIdx >= 0) return bestForwardIdx;
+      if (allowWrap && bestWrapIdx >= 0) return bestWrapIdx;
+      return currentIndex;
+    },
+
     executeAction(action, scene) {
       if (!action || action.type === "none") return;
       if (action.type === "native_scene") {
@@ -449,6 +558,7 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
       this._interactive = Boolean(interactive);
       this._rectMap = MZUI.computePageRects(page);
       this._buttons = [];
+      this._bitmapCache = new Map();
       this._refreshTick = 0;
       this.opacity = 0;
       this.backOpacity = 0;
@@ -481,6 +591,41 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
       return this._interactive && this._index >= 0 && this._buttons.length > 0;
     }
 
+    moveSpatialFocus(direction, wrap) {
+      if (!this._interactive || !this._buttons || this._buttons.length === 0) return;
+      const curBtn = this._buttons[this.index()];
+      const nextIdx = MZUI.findSpatialNeighbor(
+        this._buttons,
+        this._rectMap,
+        curBtn ? curBtn.id : null,
+        direction,
+        wrap
+      );
+      if (nextIdx >= 0 && nextIdx !== this.index()) {
+        if (this.smoothSelect) {
+          this.smoothSelect(nextIdx);
+        } else {
+          this.select(nextIdx);
+        }
+      }
+    }
+
+    cursorDown(wrap) {
+      this.moveSpatialFocus("down", wrap);
+    }
+
+    cursorUp(wrap) {
+      this.moveSpatialFocus("up", wrap);
+    }
+
+    cursorRight(wrap) {
+      this.moveSpatialFocus("right", wrap);
+    }
+
+    cursorLeft(wrap) {
+      this.moveSpatialFocus("left", wrap);
+    }
+
     refresh() {
       if (!this.contents || !this._page) return;
       this.contents.clear();
@@ -498,25 +643,134 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
       }
     }
 
+    loadNodeBitmap(rawPath) {
+      const parsed = MZUI.parseImagePath(rawPath);
+      if (!parsed || typeof ImageManager === "undefined" || !ImageManager.loadBitmap) return null;
+      if (this._bitmapCache.has(parsed.canonical)) {
+        return this._bitmapCache.get(parsed.canonical);
+      }
+      const bmp = ImageManager.loadBitmap(parsed.folder, parsed.name);
+      this._bitmapCache.set(parsed.canonical, bmp);
+      if (bmp && !bmp.isReady() && bmp.addLoadListener) {
+        bmp.addLoadListener(() => {
+          if (!this._destroyed && this.contents) {
+            this.refresh();
+          }
+        });
+      }
+      return bmp;
+    }
+
+    drawNineSlice(bmp, rect, sliceInput, opacity) {
+      const srcW = bmp.width;
+      const srcH = bmp.height;
+      if (srcW <= 0 || srcH <= 0 || rect.width <= 0 || rect.height <= 0) return;
+      const maxSlice = Math.floor(Math.min(srcW / 2, srcH / 2, rect.width / 2, rect.height / 2));
+      const s = Math.max(0, Math.min(Math.round(sliceInput !== undefined ? sliceInput : 16), maxSlice));
+      const xs = [
+        { s: 0, sw: s, d: rect.x, dw: s },
+        { s: s, sw: srcW - s * 2, d: rect.x + s, dw: rect.width - s * 2 },
+        { s: srcW - s, sw: s, d: rect.x + rect.width - s, dw: s },
+      ];
+      const ys = [
+        { s: 0, sh: s, d: rect.y, dh: s },
+        { s: s, sh: srcH - s * 2, d: rect.y + s, dh: rect.height - s * 2 },
+        { s: srcH - s, sh: s, d: rect.y + rect.height - s, dh: s },
+      ];
+      const prevAlpha = this.contents.paintOpacity;
+      this.contents.paintOpacity = Math.round(Math.max(0, Math.min(1, opacity)) * 255);
+      try {
+        for (const ry of ys) {
+          if (ry.sh <= 0 || ry.dh <= 0) continue;
+          for (const rx of xs) {
+            if (rx.sw <= 0 || rx.dw <= 0) continue;
+            this.contents.blt(bmp, rx.s, ry.s, rx.sw, ry.sh, rx.d, ry.d, rx.dw, ry.dh);
+          }
+        }
+      } finally {
+        this.contents.paintOpacity = prevAlpha;
+      }
+    }
+
+    drawImageNode(bmp, rect, fit, opacity) {
+      const srcW = bmp.width;
+      const srcH = bmp.height;
+      if (srcW <= 0 || srcH <= 0 || rect.width <= 0 || rect.height <= 0) return;
+      let sx = 0;
+      let sy = 0;
+      let sw = srcW;
+      let sh = srcH;
+      let dx = rect.x;
+      let dy = rect.y;
+      let dw = rect.width;
+      let dh = rect.height;
+      if (fit !== "fill") {
+        const srcRatio = srcW / srcH;
+        const dstRatio = rect.width / rect.height;
+        if (fit === "cover") {
+          if (srcRatio > dstRatio) {
+            sw = Math.round(srcH * dstRatio);
+            sx = Math.round((srcW - sw) / 2);
+          } else {
+            sh = Math.round(srcW / dstRatio);
+            sy = Math.round((srcH - sh) / 2);
+          }
+        } else {
+          if (srcRatio > dstRatio) {
+            dh = Math.max(1, Math.round(rect.width / srcRatio));
+          } else {
+            dw = Math.max(1, Math.round(rect.height * srcRatio));
+          }
+          dx = rect.x + Math.round((rect.width - dw) / 2);
+          dy = rect.y + Math.round((rect.height - dh) / 2);
+        }
+      }
+      const prevAlpha = this.contents.paintOpacity;
+      this.contents.paintOpacity = Math.round(Math.max(0, Math.min(1, opacity)) * 255);
+      try {
+        this.contents.blt(bmp, sx, sy, sw, sh, dx, dy, dw, dh);
+      } finally {
+        this.contents.paintOpacity = prevAlpha;
+      }
+    }
+
     drawNode(node, rect) {
       const style = node.style || {};
-      const ctx = this.contents.context;
-      ctx.save();
-      ctx.globalAlpha = style.opacity !== undefined ? style.opacity : 1;
+      const opacity = style.opacity !== undefined ? style.opacity : 1;
+      let drewNineSlice = false;
 
-      if (style.backgroundColor && style.backgroundColor !== "transparent") {
-        ctx.fillStyle = style.backgroundColor;
-        this.fillRoundRect(ctx, rect.x, rect.y, rect.width, rect.height, style.borderRadius || 0);
+      if (style.borderStyle === "nine-slice" && style.nineSliceImage) {
+        const nsBmp = this.loadNodeBitmap(style.nineSliceImage);
+        if (nsBmp && nsBmp.isReady()) {
+          this.drawNineSlice(nsBmp, rect, style.nineSliceBorder, opacity);
+          drewNineSlice = true;
+        }
       }
 
-      if (style.borderStyle && style.borderStyle !== "none") {
-        ctx.strokeStyle = style.borderColor || "#9bb0e0";
-        ctx.lineWidth = style.borderWidth || 2;
-        this.strokeRoundRect(ctx, rect.x + 1, rect.y + 1, rect.width - 2, rect.height - 2, style.borderRadius || 0);
-      }
-      ctx.restore();
+      if (!drewNineSlice) {
+        const ctx = this.contents.context;
+        ctx.save();
+        ctx.globalAlpha = opacity;
 
-      if (node.type === "text" || node.type === "button") {
+        if (style.backgroundColor && style.backgroundColor !== "transparent") {
+          ctx.fillStyle = style.backgroundColor;
+          this.fillRoundRect(ctx, rect.x, rect.y, rect.width, rect.height, style.borderRadius || 0);
+        }
+
+        if (style.borderStyle && style.borderStyle !== "none") {
+          ctx.strokeStyle = style.borderColor || "#9bb0e0";
+          ctx.lineWidth = style.borderWidth || 2;
+          this.strokeRoundRect(ctx, rect.x + 1, rect.y + 1, rect.width - 2, rect.height - 2, style.borderRadius || 0);
+        }
+        ctx.restore();
+      }
+
+      if (node.type === "image" && node.imagePath) {
+        const imgBmp = this.loadNodeBitmap(node.imagePath);
+        if (imgBmp && imgBmp.isReady()) {
+          this.drawImageNode(imgBmp, rect, style.imageFit || "contain", opacity);
+        }
+      } else if (node.type === "text" || node.type === "button") {
         this.contents.fontSize = style.fontSize || 18;
         this.changeTextColor(MZUI.resolveColor(style.textColor));
         const text = MZUI.resolveText(node);
@@ -859,6 +1113,100 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
           _Window_MenuCommand_drawItem.call(this, index);
         }
       };
+    }
+  }
+
+  if (ENABLE_SUBSCENE_POSITIONING) {
+    const installNativeSceneHooks = (SceneClass, sceneName, slots) => {
+      if (typeof SceneClass === "undefined" || !SceneClass || !SceneClass.prototype) return;
+
+      for (const def of slots) {
+        const _origRect = SceneClass.prototype[def.rectMethod];
+        if (typeof _origRect === "function") {
+          SceneClass.prototype[def.rectMethod] = function () {
+            const node = MZUI.findNativeSlotNode(sceneName, def.slot);
+            return node ? MZUI.computeRect(node.layout, null) : _origRect.call(this);
+          };
+        }
+
+        const _origCreateWin = SceneClass.prototype[def.createMethod];
+        if (typeof _origCreateWin === "function") {
+          SceneClass.prototype[def.createMethod] = function () {
+            _origCreateWin.call(this);
+            const node = MZUI.findNativeSlotNode(sceneName, def.slot);
+            MZUI.applyNativeWindowStyle(this[def.prop], node);
+          };
+        }
+      }
+
+      const _origCreate = SceneClass.prototype.create;
+      if (typeof _origCreate === "function") {
+        SceneClass.prototype.create = function () {
+          _origCreate.call(this);
+          const overlayPage = MZUI.getCustomOverlayPage(sceneName);
+          if (overlayPage) {
+            this._mzuiOverlayLayer = new Window_MZUI_PageLayer(overlayPage, false);
+            if (this._windowLayer) {
+              this._mzuiOverlayLayer.x = this._windowLayer.x;
+              this._mzuiOverlayLayer.y = this._windowLayer.y;
+            }
+            // Add directly to Scene (not _windowLayer) to avoid WindowLayer stencil clipping
+            this.addChild(this._mzuiOverlayLayer);
+          }
+        };
+      }
+
+      const _origUpdate = SceneClass.prototype.update;
+      if (typeof _origUpdate === "function") {
+        SceneClass.prototype.update = function () {
+          if (this._mzuiOverlayLayer) {
+            this._mzuiOverlayLayer.processOverlayTouch();
+          }
+          _origUpdate.call(this);
+        };
+      }
+    };
+
+    if (typeof Scene_Item !== "undefined") {
+      installNativeSceneHooks(Scene_Item, "Scene_Item", [
+        { slot: "item_help", rectMethod: "helpWindowRect", createMethod: "createHelpWindow", prop: "_helpWindow" },
+        { slot: "item_category", rectMethod: "categoryWindowRect", createMethod: "createCategoryWindow", prop: "_categoryWindow" },
+        { slot: "item_list", rectMethod: "itemWindowRect", createMethod: "createItemWindow", prop: "_itemWindow" },
+      ]);
+    }
+
+    if (typeof Scene_Skill !== "undefined") {
+      installNativeSceneHooks(Scene_Skill, "Scene_Skill", [
+        { slot: "skill_help", rectMethod: "helpWindowRect", createMethod: "createHelpWindow", prop: "_helpWindow" },
+        { slot: "skill_type", rectMethod: "skillTypeWindowRect", createMethod: "createSkillTypeWindow", prop: "_skillTypeWindow" },
+        { slot: "skill_status", rectMethod: "statusWindowRect", createMethod: "createStatusWindow", prop: "_statusWindow" },
+        { slot: "skill_list", rectMethod: "itemWindowRect", createMethod: "createItemWindow", prop: "_itemWindow" },
+      ]);
+    }
+
+    if (typeof Scene_Equip !== "undefined") {
+      installNativeSceneHooks(Scene_Equip, "Scene_Equip", [
+        { slot: "equip_help", rectMethod: "helpWindowRect", createMethod: "createHelpWindow", prop: "_helpWindow" },
+        { slot: "equip_status", rectMethod: "statusWindowRect", createMethod: "createStatusWindow", prop: "_statusWindow" },
+        { slot: "equip_command", rectMethod: "commandWindowRect", createMethod: "createCommandWindow", prop: "_commandWindow" },
+        { slot: "equip_slot", rectMethod: "slotWindowRect", createMethod: "createSlotWindow", prop: "_slotWindow" },
+        { slot: "equip_item", rectMethod: "itemWindowRect", createMethod: "createItemWindow", prop: "_itemWindow" },
+      ]);
+    }
+
+    if (typeof Scene_Status !== "undefined") {
+      installNativeSceneHooks(Scene_Status, "Scene_Status", [
+        { slot: "status_profile", rectMethod: "profileWindowRect", createMethod: "createProfileWindow", prop: "_profileWindow" },
+        { slot: "status_main", rectMethod: "statusWindowRect", createMethod: "createStatusWindow", prop: "_statusWindow" },
+        { slot: "status_params", rectMethod: "statusParamsWindowRect", createMethod: "createStatusParamsWindow", prop: "_statusParamsWindow" },
+        { slot: "status_equip", rectMethod: "statusEquipWindowRect", createMethod: "createStatusEquipWindow", prop: "_statusEquipWindow" },
+      ]);
+    }
+
+    if (typeof Scene_Options !== "undefined") {
+      installNativeSceneHooks(Scene_Options, "Scene_Options", [
+        { slot: "options_list", rectMethod: "optionsWindowRect", createMethod: "createOptionsWindow", prop: "_optionsWindow" },
+      ]);
     }
   }
 

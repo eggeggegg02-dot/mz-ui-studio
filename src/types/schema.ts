@@ -48,6 +48,8 @@ export type FlexDirection = 'none' | 'row' | 'column' | 'grid';
 
 export type BorderStyle = 'windowskin' | 'nine-slice' | 'rounded-solid' | 'none';
 
+export type ImageFitMode = 'contain' | 'cover' | 'fill';
+
 export type TextAlign = 'left' | 'center' | 'right';
 
 export type CompareOperator = '==' | '!=' | '>' | '>=' | '<' | '<=';
@@ -98,6 +100,12 @@ export interface NodeStyle {
   selectedColor: string;
   gaugeColor1?: string;
   gaugeColor2?: string;
+  /** Optional MZ image path for 9-slice borderStyle (e.g. 'img/system/Window.png' or 'img/pictures/frame.png') */
+  nineSliceImage?: string;
+  /** Uniform 9-slice corner/edge inset in pixels (default 16) */
+  nineSliceBorder?: number;
+  /** Scaling mode for image nodes ('contain' | 'cover' | 'fill') */
+  imageFit?: ImageFitMode;
 }
 
 export type NativeActionId =
@@ -146,7 +154,27 @@ export interface DataBinding {
   format?: string;
 }
 
-export type NativeWindowSlot = 'menu_command' | 'menu_gold' | 'menu_status';
+export type NativeWindowSlot =
+  | 'menu_command'
+  | 'menu_gold'
+  | 'menu_status'
+  | 'item_help'
+  | 'item_category'
+  | 'item_list'
+  | 'skill_help'
+  | 'skill_type'
+  | 'skill_status'
+  | 'skill_list'
+  | 'equip_help'
+  | 'equip_status'
+  | 'equip_command'
+  | 'equip_slot'
+  | 'equip_item'
+  | 'status_profile'
+  | 'status_main'
+  | 'status_params'
+  | 'status_equip'
+  | 'options_list';
 
 export interface UINode {
   id: string;

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Layers, Magnet, Plus, RotateCcw } from 'lucide-react';
+import { resolveImageAssetUrl } from '../../core/imageAssets';
 import { resolveDisplayColor } from '../../core/mzColors';
 import {
   computeNodeRect,
@@ -18,6 +19,7 @@ const QUICK_ADD: { type: UINodeType; labelKey: TranslationKeys }[] = [
   { type: 'window', labelKey: 'nodeWindow' },
   { type: 'button', labelKey: 'nodeButton' },
   { type: 'text', labelKey: 'nodeText' },
+  { type: 'image', labelKey: 'nodeImage' },
   { type: 'gauge', labelKey: 'nodeGauge' },
   { type: 'list', labelKey: 'nodeList' },
 ];
@@ -59,6 +61,8 @@ export const CanvasView: React.FC = () => {
     updateNode,
     deleteNode,
     resetActivePageTemplate,
+    beginHistoryBatch,
+    endHistoryBatch,
   } = useStudioStore();
 
   const [interaction, setInteraction] = useState<DragInteraction | null>(null);
@@ -117,6 +121,7 @@ export const CanvasView: React.FC = () => {
     };
 
     const handleUp = () => {
+      endHistoryBatch();
       setInteraction(null);
       setGuides([]);
     };
@@ -127,7 +132,7 @@ export const CanvasView: React.FC = () => {
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', handleUp);
     };
-  }, [interaction, page, resolution, scale, snapEnabled, updateNode]);
+  }, [interaction, page, resolution, scale, snapEnabled, updateNode, endHistoryBatch]);
 
   // Keyboard nudge & delete shortcut
   useEffect(() => {
@@ -239,6 +244,16 @@ export const CanvasView: React.FC = () => {
             padding: `${node.layout.padding}px`,
           };
 
+    const nineSliceUrl =
+      node.style.borderStyle === 'nine-slice'
+        ? resolveImageAssetUrl(node.style.nineSliceImage, mzData.imageAssets, mzData.windowSkinDataUrl)
+        : null;
+    const nineSlicePx = Math.max(0, node.style.nineSliceBorder ?? 16);
+    const nodeImageUrl =
+      node.type === 'image'
+        ? resolveImageAssetUrl(node.imagePath, mzData.imageAssets, mzData.windowSkinDataUrl)
+        : null;
+
     const borderCss =
       node.style.borderStyle === 'none'
         ? 'none'
@@ -261,14 +276,27 @@ export const CanvasView: React.FC = () => {
             maxWidth: '100%',
           }),
       zIndex: node.zIndex,
-      backgroundColor: node.style.backgroundColor,
+      backgroundColor: nineSliceUrl ? 'transparent' : node.style.backgroundColor,
       opacity: node.style.opacity,
-      border: isOob
-        ? '2px dashed #f43f5e'
-        : isOverlap
-        ? '2px dashed #f59e0b'
-        : borderCss,
-      borderRadius: `${node.style.borderRadius}px`,
+      ...(nineSliceUrl && !isOob && !isOverlap
+        ? {
+            borderStyle: 'solid',
+            borderColor: 'transparent',
+            borderWidth: `${nineSlicePx}px`,
+            borderImageSource: `url("${nineSliceUrl}")`,
+            borderImageSlice: `${nineSlicePx} fill`,
+            borderImageWidth: `${nineSlicePx}px`,
+            borderImageRepeat: 'stretch',
+            boxSizing: 'border-box',
+          }
+        : {
+            border: isOob
+              ? '2px dashed #f43f5e'
+              : isOverlap
+              ? '2px dashed #f59e0b'
+              : borderCss,
+            borderRadius: `${node.style.borderRadius}px`,
+          }),
       color: textColor,
       fontSize: `${node.style.fontSize}px`,
       textAlign: node.style.textAlign,
@@ -288,6 +316,7 @@ export const CanvasView: React.FC = () => {
           e.stopPropagation();
           selectNode(node.id);
           if (isRoot && rect && e.button === 0) {
+            beginHistoryBatch();
             setInteraction({
               kind: 'move',
               nodeId: node.id,
@@ -369,11 +398,20 @@ export const CanvasView: React.FC = () => {
           </div>
         )}
 
-        {node.type === 'image' && (
-          <div className="w-full h-full flex items-center justify-center text-[11px] text-slate-400 border border-dashed border-slate-600 rounded pointer-events-none">
-            {node.imagePath || '圖片佔位區'}
-          </div>
-        )}
+        {node.type === 'image' &&
+          (nodeImageUrl ? (
+            <img
+              src={nodeImageUrl}
+              alt={node.name}
+              draggable={false}
+              className="w-full h-full pointer-events-none select-none"
+              style={{ objectFit: node.style.imageFit ?? 'contain' }}
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center text-center px-2 text-[11px] text-slate-400 border border-dashed border-slate-600 rounded pointer-events-none">
+              {node.imagePath || t('imageNotSetPlaceholder')}
+            </div>
+          ))}
 
         {(node.type === 'window' || node.type === 'container') && children.length === 0 && (
           <div className="text-[11px] text-slate-400/70 pointer-events-none">{node.name}</div>
@@ -392,6 +430,7 @@ export const CanvasView: React.FC = () => {
                 key={h.id}
                 onPointerDown={(e) => {
                   e.stopPropagation();
+                  beginHistoryBatch();
                   setInteraction({
                     kind: 'resize',
                     handle: h.id,

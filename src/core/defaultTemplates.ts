@@ -670,8 +670,9 @@ export function createDefaultPages(): UIPage[] {
       nodes: [
         makeNode({
           id: 'status_portrait',
-          name: '角色立繪／頭像框',
+          name: '角色立繪／頭像框 (原生定位)',
           type: 'window',
+          nativeSlot: 'status_main',
           zIndex: 2,
           layout: createDefaultLayout({ x: 16, y: 16, width: 260, height: 420, flexDirection: 'column', padding: 12, gap: 10 }),
         }),
@@ -709,8 +710,9 @@ export function createDefaultPages(): UIPage[] {
         }),
         makeNode({
           id: 'status_params',
-          name: '能力值面板',
+          name: '能力值面板 (原生定位)',
           type: 'window',
+          nativeSlot: 'status_params',
           zIndex: 2,
           layout: createDefaultLayout({ x: 288, y: 16, width: 512, height: 260, flexDirection: 'column', padding: 12, gap: 8 }),
         }),
@@ -738,8 +740,9 @@ export function createDefaultPages(): UIPage[] {
         }),
         makeNode({
           id: 'status_equips',
-          name: '裝備槽位與候選清單',
+          name: '裝備槽位與候選清單 (原生定位)',
           type: 'list',
+          nativeSlot: 'status_equip',
           zIndex: 2,
           listSource: 'equips',
           layout: createDefaultLayout({ x: 288, y: 288, width: 512, height: 320 }),
@@ -768,8 +771,9 @@ export function createDefaultPages(): UIPage[] {
       nodes: [
         makeNode({
           id: 'item_help',
-          name: '物品說明欄',
+          name: '物品說明欄 (原生定位)',
           type: 'window',
+          nativeSlot: 'item_help',
           zIndex: 2,
           layout: createDefaultLayout({ x: 16, y: 16, width: 784, height: 88, padding: 12 }),
         }),
@@ -785,8 +789,9 @@ export function createDefaultPages(): UIPage[] {
         }),
         makeNode({
           id: 'item_categories',
-          name: '分類頁籤列',
+          name: '分類頁籤列 (原生定位)',
           type: 'window',
+          nativeSlot: 'item_category',
           zIndex: 2,
           layout: createDefaultLayout({ x: 16, y: 112, width: 784, height: 58, flexDirection: 'row', padding: 8, gap: 8 }),
         }),
@@ -832,8 +837,9 @@ export function createDefaultPages(): UIPage[] {
         }),
         makeNode({
           id: 'item_list',
-          name: '道具清單',
+          name: '道具清單 (原生定位)',
           type: 'list',
+          nativeSlot: 'item_list',
           zIndex: 2,
           listSource: 'items',
           layout: createDefaultLayout({ x: 16, y: 178, width: 784, height: 430 }),
@@ -852,15 +858,17 @@ export function createDefaultPages(): UIPage[] {
       nodes: [
         makeNode({
           id: 'skill_help',
-          name: '技能說明欄',
+          name: '技能說明欄 (原生定位)',
           type: 'window',
+          nativeSlot: 'skill_help',
           zIndex: 2,
           layout: createDefaultLayout({ x: 16, y: 16, width: 784, height: 88, padding: 12 }),
         }),
         makeNode({
           id: 'skill_type',
-          name: '技能類型頁籤',
+          name: '技能類型頁籤 (原生定位)',
           type: 'window',
+          nativeSlot: 'skill_type',
           zIndex: 2,
           layout: createDefaultLayout({ x: 16, y: 112, width: 220, height: 156, flexDirection: 'column', padding: 10, gap: 8 }),
         }),
@@ -886,8 +894,9 @@ export function createDefaultPages(): UIPage[] {
         }),
         makeNode({
           id: 'skill_status',
-          name: '施放者狀態',
+          name: '施放者狀態 (原生定位)',
           type: 'window',
+          nativeSlot: 'skill_status',
           zIndex: 2,
           layout: createDefaultLayout({ x: 244, y: 112, width: 556, height: 156, flexDirection: 'column', padding: 12, gap: 8 }),
         }),
@@ -926,8 +935,9 @@ export function createDefaultPages(): UIPage[] {
         }),
         makeNode({
           id: 'skill_list',
-          name: '技能清單',
+          name: '技能清單 (原生定位)',
           type: 'list',
+          nativeSlot: 'skill_list',
           zIndex: 2,
           listSource: 'skills',
           layout: createDefaultLayout({ x: 16, y: 276, width: 784, height: 332 }),
@@ -946,8 +956,9 @@ export function createDefaultPages(): UIPage[] {
       nodes: [
         makeNode({
           id: 'options_list',
-          name: '系統選項清單',
+          name: '系統選項清單 (原生定位)',
           type: 'list',
+          nativeSlot: 'options_list',
           zIndex: 2,
           listSource: 'options',
           layout: createDefaultLayout({ mode: 'anchor', anchor: 'center', x: 0, y: -32, width: 480, height: 340 }),

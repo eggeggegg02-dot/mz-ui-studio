@@ -12,6 +12,17 @@ describe('mzCompiler', () => {
     expect(result.code).toContain('@target MZ');
     expect(result.code).toContain('Scene_MZUI_Custom');
     expect(result.code).toContain('CustomUI.json');
+    expect(result.code).toContain('drawNineSlice');
+    expect(result.code).toContain('drawImageNode');
+    expect(result.code).toContain('loadNodeBitmap');
+    expect(result.code).toContain('findSpatialNeighbor');
+    expect(result.code).toContain('moveSpatialFocus');
+    expect(result.code).toContain('enableSubScenePositioning');
+    expect(result.code).toContain('Scene_Item');
+    expect(result.code).toContain('Scene_Skill');
+    expect(result.code).toContain('Scene_Equip');
+    expect(result.code).toContain('Scene_Status');
+    expect(result.code).toContain('Scene_Options');
     // Decoupled: fixed runtime must NOT embed project layout data
     expect(result.code).not.toContain('page_title');
     expect(result.stats.pageCount).toBe(project.pages.length);
@@ -65,6 +76,59 @@ describe('mzCompiler', () => {
       createGoldWindow() {}
       createStatusWindow() {}
     }
+    class MockSceneItem {
+      helpWindowRect() {
+        return new MockRectangle(0, 0, 816, 100);
+      }
+      categoryWindowRect() {
+        return new MockRectangle(0, 100, 816, 60);
+      }
+      itemWindowRect() {
+        return new MockRectangle(0, 160, 816, 464);
+      }
+      createHelpWindow() {}
+      createCategoryWindow() {}
+      createItemWindow() {}
+    }
+    class MockSceneSkill {
+      helpWindowRect() {
+        return new MockRectangle(0, 0, 816, 100);
+      }
+      skillTypeWindowRect() {
+        return new MockRectangle(0, 100, 240, 160);
+      }
+      statusWindowRect() {
+        return new MockRectangle(240, 100, 576, 160);
+      }
+      itemWindowRect() {
+        return new MockRectangle(0, 260, 816, 364);
+      }
+      createHelpWindow() {}
+      createSkillTypeWindow() {}
+      createStatusWindow() {}
+      createItemWindow() {}
+    }
+    class MockSceneEquip {
+      slotWindowRect() {
+        return new MockRectangle(312, 180, 504, 240);
+      }
+    }
+    class MockSceneStatus {
+      statusWindowRect() {
+        return new MockRectangle(0, 0, 816, 200);
+      }
+      statusParamsWindowRect() {
+        return new MockRectangle(0, 200, 400, 300);
+      }
+      statusEquipWindowRect() {
+        return new MockRectangle(400, 200, 416, 300);
+      }
+    }
+    class MockSceneOptions {
+      optionsWindowRect() {
+        return new MockRectangle(208, 120, 400, 380);
+      }
+    }
 
     const loadedFiles: Array<[string, string]> = [];
     const mockDataManager = {
@@ -92,6 +156,11 @@ describe('mzCompiler', () => {
       'Scene_Title',
       'Scene_Map',
       'Scene_Menu',
+      'Scene_Item',
+      'Scene_Skill',
+      'Scene_Equip',
+      'Scene_Status',
+      'Scene_Options',
       'ColorManager',
       '$gameSwitches',
       '$gameVariables',
@@ -110,6 +179,11 @@ describe('mzCompiler', () => {
         MockSceneTitle,
         MockSceneMap,
         MockSceneMenu,
+        MockSceneItem,
+        MockSceneSkill,
+        MockSceneEquip,
+        MockSceneStatus,
+        MockSceneOptions,
         { textColor: (n: number) => `color_${n}` },
         { value: (id: number) => id === 1 },
         { value: () => 5 }
@@ -125,6 +199,13 @@ describe('mzCompiler', () => {
       findNativeSlotNode: (scene: string, slot: string) => unknown;
       evalCondition: (c: unknown) => boolean;
       resolveColor: (c: string) => string;
+      findSpatialNeighbor: (
+        buttons: Array<{ id: string }>,
+        rectMap: Map<string, { x: number; y: number; width: number; height: number }>,
+        currentId: string | null,
+        direction: 'up' | 'down' | 'left' | 'right',
+        wrap: boolean
+      ) => number;
     };
 
     expect(runtime).toBeDefined();
@@ -134,5 +215,41 @@ describe('mzCompiler', () => {
     expect(runtime.evalCondition({ type: 'switch', switchId: 2, switchValue: true })).toBe(false);
     expect(runtime.resolveColor('\\C[14]')).toBe('color_14');
     expect(runtime.resolveColor('#abcdef')).toBe('#abcdef');
+
+    // Verify 2D spatial focus navigation inside the compiled MZ runtime
+    const gridButtons = [{ id: 'tl' }, { id: 'tr' }, { id: 'bl' }, { id: 'br' }];
+    const gridRects = new Map([
+      ['tl', { x: 0, y: 0, width: 100, height: 40 }],
+      ['tr', { x: 200, y: 0, width: 100, height: 40 }],
+      ['bl', { x: 0, y: 100, width: 100, height: 40 }],
+      ['br', { x: 200, y: 100, width: 100, height: 40 }],
+    ]);
+    expect(runtime.findSpatialNeighbor(gridButtons, gridRects, 'tl', 'right', true)).toBe(1);
+    expect(runtime.findSpatialNeighbor(gridButtons, gridRects, 'tl', 'down', true)).toBe(2);
+    expect(runtime.findSpatialNeighbor(gridButtons, gridRects, 'br', 'up', true)).toBe(1);
+    expect(runtime.findSpatialNeighbor(gridButtons, gridRects, 'br', 'right', true)).toBe(2);
+    expect(runtime.findSpatialNeighbor(gridButtons, gridRects, 'br', 'right', false)).toBe(3);
+
+    // Verify Native-First sub-scene Rect overrides (Item / Skill / Status / Options) & Equip fallback
+    const itemScene = new MockSceneItem();
+    const itemListRect = itemScene.itemWindowRect();
+    expect(itemListRect).toEqual(new MockRectangle(16, 178, 784, 430));
+
+    const skillScene = new MockSceneSkill();
+    const skillTypeRect = skillScene.skillTypeWindowRect();
+    expect(skillTypeRect).toEqual(new MockRectangle(16, 112, 220, 156));
+
+    const statusScene = new MockSceneStatus();
+    const statusParamsRect = statusScene.statusParamsWindowRect();
+    expect(statusParamsRect).toEqual(new MockRectangle(288, 16, 512, 260));
+
+    const optionsScene = new MockSceneOptions();
+    const optionsRect = optionsScene.optionsWindowRect();
+    // Anchor center (816x624) with width 480, height 340, y offset -32 -> x=168, y=110
+    expect(optionsRect).toEqual(new MockRectangle(168, 110, 480, 340));
+
+    // Scene_Equip has no default page configured -> falls back cleanly to native Rect
+    const equipScene = new MockSceneEquip();
+    expect(equipScene.slotWindowRect()).toEqual(new MockRectangle(312, 180, 504, 240));
   });
 });

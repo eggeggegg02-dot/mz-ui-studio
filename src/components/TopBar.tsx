@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
 import {
+  Check,
   Download,
   FolderOpen,
   Gamepad2,
@@ -9,6 +10,8 @@ import {
   LayoutDashboard,
   Monitor,
   Palette,
+  Redo2,
+  Undo2,
   Upload,
 } from 'lucide-react';
 import { LOCALE_OPTIONS, type StudioLocale, type TranslationKeys } from '../i18n';
@@ -29,6 +32,9 @@ export const TopBar: React.FC = () => {
     mzData,
     viewMode,
     resolution,
+    past,
+    future,
+    lastSavedAt,
     setViewMode,
     setResolution,
     setProjectName,
@@ -37,6 +43,8 @@ export const TopBar: React.FC = () => {
     setSimulatorOpen,
     setExportModalOpen,
     loadProjectJson,
+    undo,
+    redo,
   } = useStudioStore();
 
   const mzuiInputRef = useRef<HTMLInputElement>(null);
@@ -63,8 +71,17 @@ export const TopBar: React.FC = () => {
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold tracking-wide text-indigo-300 uppercase">MZ UI Studio</span>
             <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-              v2.0
+              v2.3
             </span>
+            {lastSavedAt && (
+              <span
+                className="hidden lg:inline-flex items-center gap-0.5 text-[10px] text-slate-400"
+                title={t('autosavedTooltip', { time: new Date(lastSavedAt).toLocaleTimeString() })}
+              >
+                <Check className="w-3 h-3 text-emerald-400" />
+                {t('autosavedBadge')}
+              </span>
+            )}
           </div>
           <input
             type="text"
@@ -76,27 +93,50 @@ export const TopBar: React.FC = () => {
         </div>
       </div>
 
-      {/* Three-View Switcher */}
-      <nav className="flex items-center bg-studio-bg p-1 rounded-lg border border-studio-border">
-        {VIEW_TABS.map((tab) => {
-          const active = viewMode === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setViewMode(tab.id)}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition ${
-                active
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-slate-100 hover:bg-studio-surface'
-              }`}
-            >
-              {tab.icon}
-              <span>{t(tab.labelKey)}</span>
-            </button>
-          );
-        })}
-      </nav>
+      {/* Three-View Switcher + Undo/Redo */}
+      <div className="flex items-center gap-1.5">
+        <div className="flex items-center bg-studio-bg p-0.5 rounded-lg border border-studio-border">
+          <button
+            type="button"
+            onClick={undo}
+            disabled={past.length === 0}
+            className="p-1.5 rounded-md text-slate-300 hover:text-white hover:bg-studio-surface disabled:opacity-30 disabled:pointer-events-none transition"
+            title={t('undoTitle')}
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={redo}
+            disabled={future.length === 0}
+            className="p-1.5 rounded-md text-slate-300 hover:text-white hover:bg-studio-surface disabled:opacity-30 disabled:pointer-events-none transition"
+            title={t('redoTitle')}
+          >
+            <Redo2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <nav className="flex items-center bg-studio-bg p-1 rounded-lg border border-studio-border">
+          {VIEW_TABS.map((tab) => {
+            const active = viewMode === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setViewMode(tab.id)}
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition ${
+                  active
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-slate-400 hover:text-slate-100 hover:bg-studio-surface'
+                }`}
+              >
+                {tab.icon}
+                <span>{t(tab.labelKey)}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
 
       {/* Actions */}
       <div className="flex items-center gap-1.5">

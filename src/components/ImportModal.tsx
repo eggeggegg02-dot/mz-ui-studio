@@ -19,10 +19,46 @@ function readFileAsDataUrl(file: File): Promise<string> {
 }
 
 // Minimal typing for Chromium File System Access API
+interface FSFileHandle {
+  kind: 'file';
+  name: string;
+  getFile: () => Promise<File>;
+}
+
 interface FSDirHandle {
+  kind?: 'directory';
   name: string;
   getDirectoryHandle: (name: string) => Promise<FSDirHandle>;
   getFileHandle: (name: string) => Promise<{ getFile: () => Promise<File> }>;
+  values?: () => AsyncIterable<FSFileHandle | FSDirHandle>;
+}
+
+async function scanImageFolder(
+  rootDir: FSDirHandle,
+  segments: string[],
+  targetMap: Record<string, string>,
+  maxCount = 150
+): Promise<number> {
+  let count = 0;
+  try {
+    let cur = rootDir;
+    for (const seg of segments) {
+      cur = await cur.getDirectoryHandle(seg);
+    }
+    if (!cur.values) return 0;
+    const prefix = `${segments.join('/')}/`;
+    for await (const entry of cur.values()) {
+      if (count >= maxCount) break;
+      if (entry.kind === 'file' && /\.(png|webp|jpg|jpeg)$/i.test(entry.name)) {
+        const file = await entry.getFile();
+        targetMap[`${prefix}${entry.name}`] = URL.createObjectURL(file);
+        count += 1;
+      }
+    }
+  } catch {
+    // Folder optional
+  }
+  return count;
 }
 
 async function tryReadFile(dir: FSDirHandle, segments: string[]): Promise<File | null> {
@@ -139,6 +175,15 @@ export const ImportModal: React.FC = () => {
         }
       }
 
+      // Scan img/pictures and img/system for image nodes & 9-slice frame preview
+      const scannedImages: Record<string, string> = {};
+      const picCount = await scanImageFolder(rootDir, ['img', 'pictures'], scannedImages, 120);
+      const sysImgCount = await scanImageFolder(rootDir, ['img', 'system'], scannedImages, 60);
+      if (picCount + sysImgCount > 0) {
+        bundle.imageAssets = scannedImages;
+        loadedFileList.push(`img/pictures & img/system (${picCount + sysImgCount} PNG)`);
+      }
+
       if (!bundle.systemJson && !bundle.commonEventsJson && !bundle.customUIJson && !bundle.runtimePluginJs) {
         setError('在此資料夾找不到 data/System.json、CommonEvents.json 或 CustomUI.json。請選取 RPG Maker MZ 專案根目錄（含 game.rmmzproject 與 data 資料夾）。');
         setLoading(false);
@@ -188,12 +233,13 @@ export const ImportModal: React.FC = () => {
       }
 
       const titleImageMap = new Map<string, File>();
+      const scannedImages: Record<string, string> = {};
+      let scannedImageCount = 0;
 
       for (const file of fileArr) {
         const lower = file.name.toLowerCase();
-        const rel = ((file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name)
-          .replace(/\\/g, '/')
-          .toLowerCase();
+        const relRaw = ((file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name).replace(/\\/g, '/');
+        const rel = relRaw.toLowerCase();
 
         if (lower === 'system.json' && (!rel.includes('/') || rel.endsWith('/system.json'))) {
           if (!bundle.systemJson || rel.includes('data/system.json')) {
@@ -228,7 +274,19 @@ export const ImportModal: React.FC = () => {
           loadedFileList.push(file.name);
         } else if (rel.includes('img/titles1/') && lower.endsWith('.png')) {
           titleImageMap.set(lower.replace(/\.png$/, ''), file);
+        } else if ((rel.includes('img/pictures/') || rel.includes('img/system/')) && /\.(png|webp|jpg|jpeg)$/i.test(lower)) {
+          if (scannedImageCount < 180) {
+            const idx = rel.indexOf('img/');
+            const canonical = idx >= 0 ? relRaw.slice(idx) : `img/pictures/${file.name}`;
+            scannedImages[canonical] = URL.createObjectURL(file);
+            scannedImageCount += 1;
+          }
         }
+      }
+
+      if (scannedImageCount > 0) {
+        bundle.imageAssets = scannedImages;
+        loadedFileList.push(`img/* (${scannedImageCount} PNG)`);
       }
 
       if (bundle.systemJson) {

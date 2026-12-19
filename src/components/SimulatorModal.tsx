@@ -1,7 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Gamepad2, Play, RotateCcw, Terminal, X } from 'lucide-react';
 import { resolveDisplayColor } from '../core/mzColors';
+import { resolveImageAssetUrl } from '../core/imageAssets';
 import { computeNodeRect } from '../core/schemaValidator';
+import {
+  computePageNodeRects,
+  findSpatialNeighbor,
+  type SpatialDirection,
+} from '../core/spatialNavigation';
 import { useI18n } from '../i18n/useI18n';
 import { useStudioStore } from '../store/useStudioStore';
 import { RESOLUTION_MAP, type NativeActionId, type UINode } from '../types/schema';
@@ -25,11 +31,12 @@ export const SimulatorModal: React.FC = () => {
 
   const [sceneStack, setSceneStack] = useState<string[]>([activePageId]);
   const [focusIdx, setFocusIdx] = useState(0);
+  const [wrapNav, setWrapNav] = useState(true);
   const [simGold, setSimGold] = useState(1250);
   const [simHpRate, setSimHpRate] = useState(78);
   const [simSwitches, setSimSwitches] = useState<Record<number, boolean>>({ 1: true, 2: true, 3: false });
   const [simVars, setSimVars] = useState<Record<number, number>>({ 1: 3, 2: 7, 3: 50 });
-  const [logs, setLogs] = useState<string[]>(['模擬器已啟動：支援滑鼠點擊與鍵盤 ↑↓ / Enter / Esc 操作。']);
+  const [logs, setLogs] = useState<string[]>([t('simSpatialNavHint')]);
 
   // Reset stack when opened
   useEffect(() => {
@@ -66,6 +73,11 @@ export const SimulatorModal: React.FC = () => {
     () => page.nodes.filter((n) => n.type === 'button' && evalCond(n)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [page, simSwitches, simVars]
+  );
+
+  const pageRects = useMemo(
+    () => computePageNodeRects(page, resolution),
+    [page, resolution]
   );
 
   const pushLog = (msg: string) => {
@@ -140,10 +152,18 @@ export const SimulatorModal: React.FC = () => {
     }
   };
 
-  // Keyboard navigation inside simulator (Arrow / Enter / Esc)
+  // 2D Spatial keyboard navigation inside simulator (Arrows / WASD / Enter / Esc)
   useEffect(() => {
     if (!simulatorOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditingField =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
       if (e.key === 'Escape') {
         e.preventDefault();
         if (sceneStack.length > 1) {
@@ -155,23 +175,41 @@ export const SimulatorModal: React.FC = () => {
         }
         return;
       }
-      if (visibleButtons.length === 0) return;
-      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+      if (isEditingField || visibleButtons.length === 0) return;
+
+      let dir: SpatialDirection | null = null;
+      if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') dir = 'up';
+      else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') dir = 'down';
+      else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') dir = 'left';
+      else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') dir = 'right';
+
+      if (dir) {
         e.preventDefault();
-        setFocusIdx((i) => (i + 1) % visibleButtons.length);
-      } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
-        e.preventDefault();
-        setFocusIdx((i) => (i - 1 + visibleButtons.length) % visibleButtons.length);
+        const safeIdx = Math.min(focusIdx, visibleButtons.length - 1);
+        const currentBtn = visibleButtons[safeIdx] ?? visibleButtons[0];
+        const navItems = visibleButtons
+          .map((btn) => {
+            const rect = pageRects.get(btn.id);
+            return rect ? { id: btn.id, rect } : null;
+          })
+          .filter((item): item is { id: string; rect: { x: number; y: number; width: number; height: number } } => item !== null);
+        const nextId = findSpatialNeighbor(navItems, currentBtn?.id ?? null, dir, {
+          wrap: wrapNav,
+        });
+        if (nextId) {
+          const nextIdx = visibleButtons.findIndex((b) => b.id === nextId);
+          if (nextIdx >= 0) setFocusIdx(nextIdx);
+        }
       } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        const btn = visibleButtons[focusIdx];
+        const btn = visibleButtons[Math.min(focusIdx, visibleButtons.length - 1)];
         if (btn) triggerNodeAction(btn);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [simulatorOpen, visibleButtons, focusIdx, sceneStack]);
+  }, [simulatorOpen, visibleButtons, focusIdx, sceneStack, pageRects, wrapNav]);
 
   if (!simulatorOpen) return null;
 
@@ -239,6 +277,16 @@ export const SimulatorModal: React.FC = () => {
             padding: `${node.layout.padding}px`,
           };
 
+    const nineSliceUrl =
+      node.style.borderStyle === 'nine-slice'
+        ? resolveImageAssetUrl(node.style.nineSliceImage, mzData.imageAssets, mzData.windowSkinDataUrl)
+        : null;
+    const nineSlicePx = Math.max(0, node.style.nineSliceBorder ?? 16);
+    const nodeImageUrl =
+      node.type === 'image'
+        ? resolveImageAssetUrl(node.imagePath, mzData.imageAssets, mzData.windowSkinDataUrl)
+        : null;
+
     return (
       <div
         key={node.id}
@@ -255,13 +303,30 @@ export const SimulatorModal: React.FC = () => {
             ? { position: 'absolute', left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.width}px`, height: `${rect.height}px` }
             : { width: node.layout.width ? `${node.layout.width}px` : '100%', minHeight: `${node.layout.height}px`, maxWidth: '100%' }),
           zIndex: node.zIndex,
-          backgroundColor: isFocused ? node.style.selectedColor || '#4f46e5' : node.style.backgroundColor,
+          backgroundColor: nineSliceUrl
+            ? 'transparent'
+            : isFocused
+            ? node.style.selectedColor || '#4f46e5'
+            : node.style.backgroundColor,
           opacity: node.style.opacity,
-          border:
-            node.style.borderStyle === 'none'
-              ? 'none'
-              : `${node.style.borderWidth}px solid ${isFocused ? '#ffffff' : node.style.borderColor}`,
-          borderRadius: `${node.style.borderRadius}px`,
+          ...(nineSliceUrl
+            ? {
+                borderStyle: 'solid',
+                borderColor: 'transparent',
+                borderWidth: `${nineSlicePx}px`,
+                borderImageSource: `url("${nineSliceUrl}")`,
+                borderImageSlice: `${nineSlicePx} fill`,
+                borderImageWidth: `${nineSlicePx}px`,
+                borderImageRepeat: 'stretch',
+                boxSizing: 'border-box',
+              }
+            : {
+                border:
+                  node.style.borderStyle === 'none'
+                    ? 'none'
+                    : `${node.style.borderWidth}px solid ${isFocused ? '#ffffff' : node.style.borderColor}`,
+                borderRadius: `${node.style.borderRadius}px`,
+              }),
           color: textColor,
           fontSize: `${node.style.fontSize}px`,
           textAlign: node.style.textAlign,
@@ -297,11 +362,20 @@ export const SimulatorModal: React.FC = () => {
             </div>
           </div>
         )}
-        {node.type === 'image' && (
-          <div className="w-full h-full flex items-center justify-center text-[11px] text-slate-400 border border-dashed border-slate-600 rounded">
-            {node.imagePath || '圖片預覽'}
-          </div>
-        )}
+        {node.type === 'image' &&
+          (nodeImageUrl ? (
+            <img
+              src={nodeImageUrl}
+              alt={node.name}
+              draggable={false}
+              className="w-full h-full pointer-events-none select-none"
+              style={{ objectFit: node.style.imageFit ?? 'contain' }}
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center text-center px-2 text-[11px] text-slate-400 border border-dashed border-slate-600 rounded">
+              {node.imagePath || t('imageNotSetPlaceholder')}
+            </div>
+          ))}
         {node.type === 'list' && (
           <div className="w-full h-full space-y-1 text-xs">
             {(node.listSource === 'items'
@@ -390,6 +464,15 @@ export const SimulatorModal: React.FC = () => {
               <div className="font-bold text-emerald-300 flex items-center gap-1.5">
                 <Play className="w-3.5 h-3.5" /> {t('simMockDataTitle')}
               </div>
+              <label className="flex items-center justify-between bg-studio-bg px-2 py-1.5 rounded border border-studio-border/60">
+                <span className="text-[11px] text-indigo-300">{t('simSpatialNavWrap')}</span>
+                <input
+                  type="checkbox"
+                  checked={wrapNav}
+                  onChange={(e) => setWrapNav(e.target.checked)}
+                  className="accent-indigo-500"
+                />
+              </label>
               <label className="block">
                 <span className="text-[11px] text-slate-400">{t('simHpRate')}{simHpRate}%</span>
                 <input
