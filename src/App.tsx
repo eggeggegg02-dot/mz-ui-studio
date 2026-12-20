@@ -16,6 +16,8 @@ export const App: React.FC = () => {
   const simulatorOpen = useStudioStore((s) => s.simulatorOpen);
   const undo = useStudioStore((s) => s.undo);
   const redo = useStudioStore((s) => s.redo);
+  const selectedNodeId = useStudioStore((s) => s.selectedNodeId);
+  const duplicateNode = useStudioStore((s) => s.duplicateNode);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -31,11 +33,14 @@ export const App: React.FC = () => {
       } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
         e.preventDefault();
         redo();
+      } else if (key === 'd' && selectedNodeId) {
+        e.preventDefault();
+        duplicateNode(selectedNodeId);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [simulatorOpen, undo, redo]);
+  }, [simulatorOpen, undo, redo, selectedNodeId, duplicateNode]);
 
   return (
     <div className="h-screen w-screen flex flex-col bg-studio-bg text-slate-100 overflow-hidden">

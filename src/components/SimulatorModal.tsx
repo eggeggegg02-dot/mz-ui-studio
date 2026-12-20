@@ -8,20 +8,25 @@ import {
   findSpatialNeighbor,
   type SpatialDirection,
 } from '../core/spatialNavigation';
+import {
+  clampEntranceDuration,
+  computeAnimationProgress,
+  evaluateEntranceFrame,
+} from '../core/uiAnimations';
 import { useI18n } from '../i18n/useI18n';
 import { useStudioStore } from '../store/useStudioStore';
 import { RESOLUTION_MAP, type NativeActionId, type UINode } from '../types/schema';
 
 const NATIVE_TO_PAGE: Partial<Record<NativeActionId, string>> = {
   new_game: 'page_hud',
-  continue: 'page_options',
+  continue: 'page_load',
   item: 'page_item',
   skill: 'page_skill',
   equip: 'page_status',
   status: 'page_status',
   options: 'page_options',
-  save: 'page_options',
-  load: 'page_options',
+  save: 'page_save',
+  load: 'page_load',
   goto_title: 'page_title',
 };
 
@@ -37,6 +42,8 @@ export const SimulatorModal: React.FC = () => {
   const [simSwitches, setSimSwitches] = useState<Record<number, boolean>>({ 1: true, 2: true, 3: false });
   const [simVars, setSimVars] = useState<Record<number, number>>({ 1: 3, 2: 7, 3: 50 });
   const [logs, setLogs] = useState<string[]>([t('simSpatialNavHint')]);
+  const [animReplayKey, setAnimReplayKey] = useState(0);
+  const [animElapsedMs, setAnimElapsedMs] = useState(9999);
 
   // Reset stack when opened
   useEffect(() => {
@@ -49,6 +56,37 @@ export const SimulatorModal: React.FC = () => {
 
   const currentPageId = sceneStack[sceneStack.length - 1] ?? project.pages[0].id;
   const page = project.pages.find((p) => p.id === currentPageId) ?? project.pages[0];
+
+  const maxPageAnimDuration = useMemo(
+    () =>
+      page.nodes.reduce((maxD, n) => {
+        const anim = n.style.entranceAnimation;
+        if (!anim || anim === 'none') return maxD;
+        return Math.max(maxD, clampEntranceDuration(n.style.entranceDurationMs));
+      }, 0),
+    [page]
+  );
+
+  useEffect(() => {
+    if (!simulatorOpen || maxPageAnimDuration <= 0) {
+      setAnimElapsedMs(9999);
+      return;
+    }
+    let rafId = 0;
+    const start = performance.now();
+    setAnimElapsedMs(0);
+    const tick = (now: number) => {
+      const elapsed = now - start;
+      if (elapsed >= maxPageAnimDuration) {
+        setAnimElapsedMs(maxPageAnimDuration);
+        return;
+      }
+      setAnimElapsedMs(elapsed);
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [simulatorOpen, currentPageId, animReplayKey, maxPageAnimDuration]);
 
   const evalCond = (node: UINode): boolean => {
     const c = node.visibleCondition;
@@ -308,7 +346,21 @@ export const SimulatorModal: React.FC = () => {
             : isFocused
             ? node.style.selectedColor || '#4f46e5'
             : node.style.backgroundColor,
-          opacity: node.style.opacity,
+          opacity:
+            node.style.opacity *
+            evaluateEntranceFrame(
+              node.style.entranceAnimation,
+              computeAnimationProgress(animElapsedMs, node.style.entranceDurationMs)
+            ).opacityMultiplier,
+          transform: (() => {
+            const f = evaluateEntranceFrame(
+              node.style.entranceAnimation,
+              computeAnimationProgress(animElapsedMs, node.style.entranceDurationMs)
+            );
+            return f.offsetX !== 0 || f.offsetY !== 0 || f.scale !== 1
+              ? `translate(${f.offsetX}px, ${f.offsetY}px) scale(${f.scale})`
+              : undefined;
+          })(),
           ...(nineSliceUrl
             ? {
                 borderStyle: 'solid',
@@ -409,6 +461,14 @@ export const SimulatorModal: React.FC = () => {
             </span>
           </div>
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setAnimReplayKey((k) => k + 1)}
+              className="flex items-center gap-1 px-2.5 py-1 rounded bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-500/40 text-xs text-indigo-200"
+            >
+              <Play className="w-3.5 h-3.5" />
+              {t('simReplayAnim')}
+            </button>
             <button
               type="button"
               onClick={() => {

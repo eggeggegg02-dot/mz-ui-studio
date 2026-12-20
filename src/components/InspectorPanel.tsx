@@ -9,6 +9,7 @@ import type {
   ActionBinding,
   AnchorPreset,
   BorderStyle,
+  EntranceAnimationType,
   CompareOperator,
   DataBindingSource,
   FlexDirection,
@@ -53,6 +54,15 @@ const SCENE_NATIVE_SLOT_OPTIONS: Partial<
     { value: 'status_profile', labelKey: 'nativeSlotStatusProfile' },
   ],
   Scene_Options: [{ value: 'options_list', labelKey: 'nativeSlotOptionsList' }],
+  Scene_Save: [
+    { value: 'save_help', labelKey: 'nativeSlotSaveHelp' },
+    { value: 'save_list', labelKey: 'nativeSlotSaveList' },
+  ],
+  Scene_Load: [
+    { value: 'load_help', labelKey: 'nativeSlotLoadHelp' },
+    { value: 'load_list', labelKey: 'nativeSlotLoadList' },
+  ],
+  Scene_GameEnd: [{ value: 'gameend_command', labelKey: 'nativeSlotGameEndCommand' }],
 };
 
 const ANCHORS: { value: AnchorPreset; labelKey: TranslationKeys }[] = [
@@ -587,6 +597,56 @@ export const InspectorPanel: React.FC = () => {
               <p className="text-[10px] text-slate-400 leading-snug">{t('nineSliceHint')}</p>
             </div>
           )}
+
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block">
+              <span className="text-[11px] text-slate-400">{t('entranceAnimLabel')}</span>
+              <select
+                value={node.style.entranceAnimation ?? 'none'}
+                onChange={(e) =>
+                  updateNode(node.id, (n) => ({
+                    ...n,
+                    style: {
+                      ...n.style,
+                      entranceAnimation: e.target.value as EntranceAnimationType,
+                      entranceDurationMs: n.style.entranceDurationMs ?? 220,
+                    },
+                  }))
+                }
+                className="mt-0.5 w-full bg-studio-bg border border-studio-border rounded px-2 py-1 text-slate-100"
+              >
+                <option value="none">{t('animNone')}</option>
+                <option value="fade">{t('animFade')}</option>
+                <option value="slide-up">{t('animSlideUp')}</option>
+                <option value="slide-down">{t('animSlideDown')}</option>
+                <option value="slide-left">{t('animSlideLeft')}</option>
+                <option value="slide-right">{t('animSlideRight')}</option>
+                <option value="pop">{t('animPop')}</option>
+              </select>
+            </label>
+
+            <label className="block">
+              <span className="text-[11px] text-slate-400">{t('entranceAnimDuration')}</span>
+              <input
+                type="number"
+                min={50}
+                max={1500}
+                step={20}
+                disabled={(node.style.entranceAnimation ?? 'none') === 'none'}
+                value={node.style.entranceDurationMs ?? 220}
+                onChange={(e) =>
+                  updateNode(node.id, (n) => ({
+                    ...n,
+                    style: {
+                      ...n.style,
+                      entranceDurationMs: Math.max(50, Math.min(1500, Number(e.target.value) || 220)),
+                    },
+                  }))
+                }
+                className="mt-0.5 w-full bg-studio-bg border border-studio-border rounded px-2 py-1 text-slate-100 disabled:opacity-40"
+              />
+            </label>
+          </div>
 
           {node.type === 'image' && (
             <div className="p-2 rounded bg-emerald-500/10 border border-emerald-500/30 space-y-2">

@@ -50,6 +50,15 @@ export type BorderStyle = 'windowskin' | 'nine-slice' | 'rounded-solid' | 'none'
 
 export type ImageFitMode = 'contain' | 'cover' | 'fill';
 
+export type EntranceAnimationType =
+  | 'none'
+  | 'fade'
+  | 'slide-up'
+  | 'slide-down'
+  | 'slide-left'
+  | 'slide-right'
+  | 'pop';
+
 export type TextAlign = 'left' | 'center' | 'right';
 
 export type CompareOperator = '==' | '!=' | '>' | '>=' | '<' | '<=';
@@ -106,6 +115,10 @@ export interface NodeStyle {
   nineSliceBorder?: number;
   /** Scaling mode for image nodes ('contain' | 'cover' | 'fill') */
   imageFit?: ImageFitMode;
+  /** Optional entrance animation played when the page/layer opens */
+  entranceAnimation?: EntranceAnimationType;
+  /** Entrance animation duration in milliseconds (50-1500, default 220) */
+  entranceDurationMs?: number;
 }
 
 export type NativeActionId =
@@ -174,7 +187,12 @@ export type NativeWindowSlot =
   | 'status_main'
   | 'status_params'
   | 'status_equip'
-  | 'options_list';
+  | 'options_list'
+  | 'save_help'
+  | 'save_list'
+  | 'load_help'
+  | 'load_list'
+  | 'gameend_command';
 
 export interface UINode {
   id: string;

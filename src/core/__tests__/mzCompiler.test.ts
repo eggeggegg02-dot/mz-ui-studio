@@ -17,12 +17,16 @@ describe('mzCompiler', () => {
     expect(result.code).toContain('loadNodeBitmap');
     expect(result.code).toContain('findSpatialNeighbor');
     expect(result.code).toContain('moveSpatialFocus');
+    expect(result.code).toContain('evaluateEntranceFrame');
     expect(result.code).toContain('enableSubScenePositioning');
     expect(result.code).toContain('Scene_Item');
     expect(result.code).toContain('Scene_Skill');
     expect(result.code).toContain('Scene_Equip');
     expect(result.code).toContain('Scene_Status');
     expect(result.code).toContain('Scene_Options');
+    expect(result.code).toContain('Scene_Save');
+    expect(result.code).toContain('Scene_Load');
+    expect(result.code).toContain('Scene_GameEnd');
     // Decoupled: fixed runtime must NOT embed project layout data
     expect(result.code).not.toContain('page_title');
     expect(result.stats.pageCount).toBe(project.pages.length);
@@ -129,6 +133,24 @@ describe('mzCompiler', () => {
         return new MockRectangle(208, 120, 400, 380);
       }
     }
+    class MockSceneFile {
+      helpWindowRect() {
+        return new MockRectangle(0, 0, 816, 72);
+      }
+      listWindowRect() {
+        return new MockRectangle(0, 72, 816, 552);
+      }
+      createHelpWindow() {}
+      createListWindow() {}
+    }
+    class MockSceneSave extends MockSceneFile {}
+    class MockSceneLoad extends MockSceneFile {}
+    class MockSceneGameEnd {
+      commandWindowRect() {
+        return new MockRectangle(288, 250, 240, 120);
+      }
+      createCommandWindow() {}
+    }
 
     const loadedFiles: Array<[string, string]> = [];
     const mockDataManager = {
@@ -161,6 +183,9 @@ describe('mzCompiler', () => {
       'Scene_Equip',
       'Scene_Status',
       'Scene_Options',
+      'Scene_Save',
+      'Scene_Load',
+      'Scene_GameEnd',
       'ColorManager',
       '$gameSwitches',
       '$gameVariables',
@@ -184,6 +209,9 @@ describe('mzCompiler', () => {
         MockSceneEquip,
         MockSceneStatus,
         MockSceneOptions,
+        MockSceneSave,
+        MockSceneLoad,
+        MockSceneGameEnd,
         { textColor: (n: number) => `color_${n}` },
         { value: (id: number) => id === 1 },
         { value: () => 5 }
@@ -199,6 +227,7 @@ describe('mzCompiler', () => {
       findNativeSlotNode: (scene: string, slot: string) => unknown;
       evalCondition: (c: unknown) => boolean;
       resolveColor: (c: string) => string;
+      evaluateEntranceFrame: (type: string, progress: number, dist?: number) => { opacityMultiplier: number; offsetX: number; offsetY: number; scale: number };
       findSpatialNeighbor: (
         buttons: Array<{ id: string }>,
         rectMap: Map<string, { x: number; y: number; width: number; height: number }>,
@@ -215,6 +244,8 @@ describe('mzCompiler', () => {
     expect(runtime.evalCondition({ type: 'switch', switchId: 2, switchValue: true })).toBe(false);
     expect(runtime.resolveColor('\\C[14]')).toBe('color_14');
     expect(runtime.resolveColor('#abcdef')).toBe('#abcdef');
+    expect(runtime.evaluateEntranceFrame('slide-up', 0, 24)).toEqual({ opacityMultiplier: 0, offsetX: 0, offsetY: 24, scale: 1 });
+    expect(runtime.evaluateEntranceFrame('pop', 1, 24)).toEqual({ opacityMultiplier: 1, offsetX: 0, offsetY: 0, scale: 1 });
 
     // Verify 2D spatial focus navigation inside the compiled MZ runtime
     const gridButtons = [{ id: 'tl' }, { id: 'tr' }, { id: 'bl' }, { id: 'br' }];
@@ -251,5 +282,74 @@ describe('mzCompiler', () => {
     // Scene_Equip has no default page configured -> falls back cleanly to native Rect
     const equipScene = new MockSceneEquip();
     expect(equipScene.slotWindowRect()).toEqual(new MockRectangle(312, 180, 504, 240));
+
+    // Verify v2.4 System Scenes (Scene_Save / Scene_Load inheriting MockSceneFile independently, + Scene_GameEnd)
+    const saveScene = new MockSceneSave();
+    expect(saveScene.helpWindowRect()).toEqual(new MockRectangle(16, 16, 784, 84));
+    expect(saveScene.listWindowRect()).toEqual(new MockRectangle(16, 112, 784, 496));
+
+    const loadScene = new MockSceneLoad();
+    expect(loadScene.helpWindowRect()).toEqual(new MockRectangle(16, 16, 784, 84));
+    expect(loadScene.listWindowRect()).toEqual(new MockRectangle(16, 112, 784, 496));
+
+    // Base MockSceneFile prototype must remain unmodified (zero cross-contamination)
+    const baseFileScene = new MockSceneFile();
+    expect(baseFileScene.helpWindowRect()).toEqual(new MockRectangle(0, 0, 816, 72));
+    expect(baseFileScene.listWindowRect()).toEqual(new MockRectangle(0, 72, 816, 552));
+
+    const gameEndScene = new MockSceneGameEnd();
+    // Anchor center (816x624) with width 320, height 140 -> x=248, y=242
+    expect(gameEndScene.commandWindowRect()).toEqual(new MockRectangle(248, 242, 320, 140));
+  });
+
+  it('keeps Scene_Save and Scene_Load native overrides isolated even when customized differently', () => {
+    const project = createDefaultProject();
+    const savePage = project.pages.find((p) => p.targetScene === 'Scene_Save');
+    const loadPage = project.pages.find((p) => p.targetScene === 'Scene_Load');
+    expect(savePage).toBeDefined();
+    expect(loadPage).toBeDefined();
+    const saveList = savePage!.nodes.find((n) => n.nativeSlot === 'save_list')!;
+    const loadList = loadPage!.nodes.find((n) => n.nativeSlot === 'load_list')!;
+    saveList.layout.x = 40;
+    saveList.layout.width = 720;
+    loadList.layout.x = 80;
+    loadList.layout.width = 640;
+
+    const { code, dataJson } = compileMZRuntimePlugin(project);
+    class MockRectangle {
+      constructor(public x: number, public y: number, public width: number, public height: number) {}
+    }
+    class MockWindowSelectable {}
+    class MockSceneFile {
+      helpWindowRect() { return new MockRectangle(0, 0, 816, 72); }
+      listWindowRect() { return new MockRectangle(0, 72, 816, 552); }
+      createHelpWindow() {}
+      createListWindow() {}
+    }
+    class MockSceneSave extends MockSceneFile {}
+    class MockSceneLoad extends MockSceneFile {}
+
+    const mockWindow: Record<string, unknown> = { $dataCustomUI: JSON.parse(dataJson) };
+    const runner = new Function(
+      'window', 'DataManager', 'PluginManager', 'Graphics', 'Rectangle', 'Window_Selectable', 'Scene_MenuBase',
+      'Scene_Save', 'Scene_Load', code
+    );
+    runner(
+      mockWindow,
+      { loadDatabase() {}, loadDataFile() {}, onXhrError() {}, isDatabaseLoaded: () => true },
+      { parameters: () => ({ enableTitleUI: 'false', enableMapHud: 'false', enableMenuPositioning: 'false', enableSubScenePositioning: 'true' }) },
+      { boxWidth: 816, boxHeight: 624 },
+      MockRectangle,
+      MockWindowSelectable,
+      class MockSceneMenuBase {},
+      MockSceneSave,
+      MockSceneLoad
+    );
+
+    expect(new MockSceneSave().listWindowRect().x).toBe(40);
+    expect(new MockSceneSave().listWindowRect().width).toBe(720);
+    expect(new MockSceneLoad().listWindowRect().x).toBe(80);
+    expect(new MockSceneLoad().listWindowRect().width).toBe(640);
+    expect(new MockSceneFile().listWindowRect().x).toBe(0);
   });
 });

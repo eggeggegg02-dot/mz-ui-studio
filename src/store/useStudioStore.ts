@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { computeZIndexReorder, type ZOrderAction } from '../core/layoutAlignment';
 import { createDefaultLayout, createDefaultPages, createDefaultProject, createDefaultStyle } from '../core/defaultTemplates';
 import {
   clearAutosaveProject,
@@ -72,6 +73,7 @@ interface StudioState {
   updateNode: (nodeId: string, updater: (node: UINode) => UINode) => void;
   deleteNode: (nodeId: string) => void;
   duplicateNode: (nodeId: string) => void;
+  reorderNodeZIndex: (nodeId: string, action: ZOrderAction) => void;
 }
 
 function makeId(prefix: string): string {
@@ -539,5 +541,26 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         ...commitProjectUpdate(state, { ...state.project, pages, updatedAt: new Date().toISOString() }),
         selectedNodeId: copyId,
       };
+    }),
+
+  reorderNodeZIndex: (nodeId, action) =>
+    set((state) => {
+      const activePage = state.project.pages.find((p) => p.id === state.activePageId);
+      if (!activePage) return state;
+      const nextMap = computeZIndexReorder(activePage.nodes, nodeId, action);
+      if (Object.keys(nextMap).length === 0) return state;
+      const changed = activePage.nodes.some((n) => nextMap[n.id] !== undefined && nextMap[n.id] !== n.zIndex);
+      if (!changed) return state;
+
+      const pages = state.project.pages.map((p) =>
+        p.id === state.activePageId
+          ? {
+              ...p,
+              nodes: p.nodes.map((n) => (nextMap[n.id] !== undefined ? { ...n, zIndex: nextMap[n.id] } : n)),
+            }
+          : p
+      );
+
+      return commitProjectUpdate(state, { ...state.project, pages, updatedAt: new Date().toISOString() });
     }),
 }));

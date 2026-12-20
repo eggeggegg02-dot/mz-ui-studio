@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/eggeggegg02-dot/mz-ui-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/eggeggegg02-dot/mz-ui-studio/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/release-v0.3.0--beta.1-orange.svg)](https://github.com/eggeggegg02-dot/mz-ui-studio/releases)
+[![Version](https://img.shields.io/badge/release-v0.4.0--beta.1-orange.svg)](https://github.com/eggeggegg02-dot/mz-ui-studio/releases)
 
 **Open-source, 100% client-side, zero-AI-API visual UI framework editor and native plugin compiler for RPG Maker MZ.**
 
@@ -14,8 +14,8 @@
 ## Why MZ UI Studio?
 
 - **100% Browser-Local & Private**: Mount your local RPG Maker MZ folder directly in browser memory—zero cloud uploads, zero backend, zero telemetry, zero AI API keys.
-- **Native-First Runtime (`v2.3` Decoupled Architecture)**: Edit with modern Flexbox/anchor layout guides in the browser, and export a clean, project-agnostic `MZ_CustomUI_Runtime.js` plus a standalone `data/CustomUI.json`.
-- **High Third-Party Plugin Compatibility**: Native-First positioning covers `Scene_Menu`, `Scene_Item`, `Scene_Skill`, `Scene_Equip`, `Scene_Status`, and `Scene_Options`—preserving native windows and third-party `addOriginalCommands` hooks while letting you recolor commands or detach buttons onto non-clipped overlays.
+- **Native-First Runtime (`v2.4` Decoupled Architecture)**: Edit with modern Flexbox/anchor layout guides in the browser, and export a clean, project-agnostic `MZ_CustomUI_Runtime.js` plus a standalone `data/CustomUI.json`.
+- **100% Core MZ Scene Compatibility**: Native-First positioning covers all core scenes—`Scene_Menu`, `Scene_Item`, `Scene_Skill`, `Scene_Equip`, `Scene_Status`, `Scene_Options`, `Scene_Save`, `Scene_Load`, and `Scene_GameEnd` (25 native slots)—preserving native windows and third-party `addOriginalCommands` hooks while letting you recolor commands or detach buttons onto non-clipped overlays.
 - **Lossless Surgical Patch**: Optionally export safe patches for `System.json` (resolution sync) and `CommonEvents.json` (strictly preserving index `0: null` and existing events) with a pre-export Diff preview.
 
 ---
@@ -29,7 +29,7 @@
    - Export and copy `CustomUI.json` into your project's `data/CustomUI.json`.
    - Whenever you adjust layouts, colors, or bindings later, **you only need to replace `data/CustomUI.json`**—no need to reinstall or reconfigure the plugin.
 
-*(If `data/CustomUI.json` is missing, the runtime gracefully falls back to the native RPG Maker MZ UI without crashing. Upgrading from `v0.2.0-beta.1`? Simply replace `js/plugins/MZ_CustomUI_Runtime.js` with the `v2.3` export—your existing `data/CustomUI.json` remains backward compatible.)*
+*(If `data/CustomUI.json` is missing, the runtime gracefully falls back to the native RPG Maker MZ UI without crashing. Upgrading from `v0.2.0` / `v0.3.0`? Simply replace `js/plugins/MZ_CustomUI_Runtime.js` with the `v2.4` export—your existing `data/CustomUI.json` remains 100% backward compatible.)*
 
 ---
 
@@ -39,20 +39,22 @@
   - **Title & Boot** (`Scene_Title`, custom popups/subpages)
   - **Map HUD** (`Scene_Map` overlay: HP/MP/TP gauges, Gold, Map Name, Quest variable, Quick buttons)
   - **Main Menu Hub** (`Scene_Menu`: Native-First command bar, party cards, gold/location/playtime, detached buttons)
-  - **Core Sub-Scenes (Native-First `v2.3`)**: `Scene_Item`, `Scene_Skill`, `Scene_Equip`, `Scene_Status`, and `Scene_Options` (20 native window slots + non-clipped custom overlays)
+  - **Core Sub-Scenes (100% Native-First `v2.4`)**: `Scene_Item`, `Scene_Skill`, `Scene_Equip`, `Scene_Status`, `Scene_Options`, `Scene_Save`, `Scene_Load`, and `Scene_GameEnd` (25 native window slots + non-clipped custom overlays)
+- **UI Entrance Animations (`v2.4`)**: 7 cubic ease-out animations (`none`, `fade`, `slide-up`, `slide-down`, `slide-left`, `slide-right`, `pop`) with customizable duration (`50`–`1500` ms), live **Replay Anim** simulator preview, and zero-idle-CPU-cost playback in RPG Maker MZ.
+- **Canvas Quick-Align & Productivity Tools (`v2.4`)**: 6-way canvas alignment (`absolute`/`anchor`/`percent`), atomic z-index Bring-to-Front / Send-to-Back buttons, `Ctrl/Cmd+D` quick node duplication, and `save_slots` live preview.
 - **Image Nodes & 9-Slice Borders (`v2.1+`)**: Automatic local `img/pictures/` & `img/system/` PNG scanning, `contain`/`cover`/`fill` scaling, live CSS `border-image` preview, and pixel-accurate `Bitmap.blt` 9-slice rendering in RPG Maker MZ.
 - **2D Spatial Focus Navigation (`v2.2+`)**: Shared geometric neighbor navigation across both the in-browser Simulator (`↑↓←→` / `WASD` + Wrap toggle) and exported `MZ_CustomUI_Runtime.js` (keyboard & gamepad D-pad/stick).
 - **Undo / Redo & Browser Autosave**: 50-step history stack (`Ctrl/Cmd+Z`, `Ctrl/Cmd+Y` / `Ctrl/Cmd+Shift+Z`), drag/resize gesture batching, and schema-validated `localStorage` autosave so refreshes never lose work.
 - **Three-View Workspace**: Hierarchy Tree View, Column Flow View, and WYSIWYG Canvas View (drag, 8-way resize, smart snap guides, Flexbox/Grid containers, `816×624` / `1280×720` / `1920×1080` presets, out-of-bounds & overlap alerts).
-- **Interactive Playtest Simulator**: Preview page transitions, 2D keyboard navigation / Enter / Esc focus stack, and live mock Switches/Variables/HP/Gold inside the browser.
+- **Interactive Playtest Simulator**: Preview page transitions (including Save/Load), entrance animations, 2D keyboard navigation / Enter / Esc focus stack, and live mock Switches/Variables/HP/Gold inside the browser.
 - **Theme Presets & 3-Language UI (`en` / `zh-TW` / `ja`)**: 5 built-in RPG color palettes; production builds default to English (`en`), local dev defaults to Traditional Chinese (`zh-TW`).
 
 ---
 
-## Beta Status (`v0.3.0-beta.1` / Runtime `v2.3`)
+## Beta Status (`v0.4.0-beta.1` / Runtime `v2.4`)
 
 - Core `v2.0` architecture (`Scene_Title`, `Scene_Map` HUD, `Scene_Menu`) has been playtested on **RPG Maker MZ 1.10.0**.
-- The four new `v2.1`–`v2.3` features (9-Slice & image nodes, Undo/Redo & autosave, 2D spatial focus, and all-sub-scene Native-First positioning) are verified by **35 unit tests** and simulated MZ runtime checks; full in-engine playtesting across third-party plugin combinations is ongoing—please report any compatibility findings via GitHub Issues!
+- The `v2.1`–`v2.4` features (9-Slice & image nodes, Undo/Redo & autosave, 2D spatial focus, 100% core sub-scene Native-First positioning across 25 slots, canvas quick-align, and UI entrance animations) are verified by **43 unit tests** and simulated MZ runtime checks; full in-engine playtesting across third-party plugin combinations is ongoing—please report any compatibility findings via GitHub Issues!
 
 > **Security Note (`custom_js`)**: Buttons support an optional `custom_js` action executed at runtime in RPG Maker MZ. Only import `.mzui.json` or `CustomUI.json` files from trusted sources, and review any `custom_js` snippets before running them in your project.
 
@@ -97,10 +99,10 @@ npm run verify      # Run all checks above
 <summary>🇹🇼 繁體中文快速導覽（點此展開）</summary>
 
 ### 這是什麼？
-**MZ UI Studio** 是一款 100% 純前端、免後端、零 AI API 依賴的 **RPG Maker MZ 視覺化 UI 框架編輯器與原生插件編譯器**（現行 `v0.3.0-beta.1` / Runtime `v2.3`，支援圖片與 9-Slice 九宮格邊框、50 步復原／重做與自動暫存、2D 空間焦點導航，以及五大子場景 Native-First 定位）。
+**MZ UI Studio** 是一款 100% 純前端、免後端、零 AI API 依賴的 **RPG Maker MZ 視覺化 UI 框架編輯器與原生插件編譯器**（現行 `v0.4.0-beta.1` / Runtime `v2.4`，支援全部核心系統場景 25 組 Native-First 定位、7 種 UI 進場動畫、畫布六向對齊與層級排序、`Ctrl/Cmd+D` 複製、圖片與 9-Slice 九宮格邊框、50 步復原／重做與自動暫存，以及 2D 空間焦點導航）。
 
 ### 兩步驟安裝到 RPG Maker MZ
-1. **安裝固定插件（僅需一次）**：匯出 `MZ_CustomUI_Runtime.js`（`v2.3`）放入專案的 `js/plugins/`，並在插件管理器啟用。從 `v0.2.0-beta.1` 升級只需替換此 `.js` 檔，既有 `CustomUI.json` 向下相容。
+1. **安裝固定插件（僅需一次）**：匯出 `MZ_CustomUI_Runtime.js`（`v2.4`）放入專案的 `js/plugins/`，並在插件管理器啟用。從 `v0.2.0` / `v0.3.0` 升級只需替換此 `.js` 檔，既有 `CustomUI.json` 100% 向下相容。
 2. **替換版面設計檔（隨時更新）**：匯出 `CustomUI.json` 放入 `data/CustomUI.json`。日後調整版面、配色或按鈕，只需覆蓋 `data/CustomUI.json`。
 
 ### 本機啟動
@@ -116,7 +118,7 @@ npm run verify      # Run all checks above
 <summary>🇯🇵 日本語クイックガイド（クリックして展開）</summary>
 
 ### MZ UI Studio とは？
-**MZ UI Studio** は、100% ブラウザローカルで動作する **RPGツクールMZ 向けのオープンソース・ビジュアルUIエディタ＆ネイティブプラグインコンパイラ** です（サーバー送信・AI API なし）。`v0.3.0-beta.1`（Runtime `v2.3`）では画像＆9-Slice 枠線、50 段階 Undo/Redo＋自動保存、2D 空間フォーカス移動、および主要 5 サブシーンの Native-First 配置に対応しています。
+**MZ UI Studio** は、100% ブラウザローカルで動作する **RPGツクールMZ 向けのオープンソース・ビジュアルUIエディタ＆ネイティブプラグインコンパイラ** です（サーバー送信・AI API なし）。`v0.4.0-beta.1`（Runtime `v2.4`）では全主要シーン（Save / Load / GameEnd 含む 25 スロット）の Native-First 配置、7 種の入場アニメーション、6 方向クイック整列・レイヤー順変更・`Ctrl/Cmd+D` 複製、画像＆9-Slice 枠線、50 段階 Undo/Redo＋自動保存、2D 空間フォーカス移動に対応しています。
 
 ### RPGツクールMZ への導入（2ステップ）
 1. **ランタイムプラグインを導入（初回のみ）**：エクスポートした `MZ_CustomUI_Runtime.js` を `js/plugins/` に配置し、プラグイン管理で ON にします。

@@ -1016,6 +1016,87 @@ export function createDefaultPages(): UIPage[] {
         }),
       ],
     },
+
+    // D5. 存檔畫面
+    {
+      id: 'page_save',
+      name: '存檔畫面',
+      moduleGroup: 'system',
+      targetScene: 'Scene_Save',
+      isBuiltIn: true,
+      description: 'Native-First 存檔說明列與存檔欄位清單定位。',
+      nodes: [
+        makeNode({
+          id: 'save_help',
+          name: '存檔提示列 (原生定位)',
+          type: 'window',
+          nativeSlot: 'save_help',
+          zIndex: 2,
+          text: '請選擇要寫入的存檔欄位。',
+          layout: createDefaultLayout({ x: 16, y: 16, width: 784, height: 84 }),
+        }),
+        makeNode({
+          id: 'save_list',
+          name: '存檔欄位清單 (原生定位)',
+          type: 'list',
+          nativeSlot: 'save_list',
+          zIndex: 2,
+          listSource: 'save_slots',
+          layout: createDefaultLayout({ x: 16, y: 112, width: 784, height: 496 }),
+        }),
+      ],
+    },
+
+    // D6. 讀檔畫面
+    {
+      id: 'page_load',
+      name: '讀檔畫面',
+      moduleGroup: 'system',
+      targetScene: 'Scene_Load',
+      isBuiltIn: true,
+      description: 'Native-First 讀檔說明列與存檔欄位清單定位。',
+      nodes: [
+        makeNode({
+          id: 'load_help',
+          name: '讀檔提示列 (原生定位)',
+          type: 'window',
+          nativeSlot: 'load_help',
+          zIndex: 2,
+          text: '請選擇要讀取的進度檔案。',
+          layout: createDefaultLayout({ x: 16, y: 16, width: 784, height: 84 }),
+        }),
+        makeNode({
+          id: 'load_list',
+          name: '讀檔欄位清單 (原生定位)',
+          type: 'list',
+          nativeSlot: 'load_list',
+          zIndex: 2,
+          listSource: 'save_slots',
+          layout: createDefaultLayout({ x: 16, y: 112, width: 784, height: 496 }),
+        }),
+      ],
+    },
+
+    // D7. 結束遊戲確認
+    {
+      id: 'page_gameend',
+      name: '結束遊戲',
+      moduleGroup: 'system',
+      targetScene: 'Scene_GameEnd',
+      isBuiltIn: true,
+      description: 'Native-First 返回標題／取消指令視窗定位。',
+      nodes: [
+        makeNode({
+          id: 'gameend_command',
+          name: '結束確認指令列 (原生定位)',
+          type: 'list',
+          nativeSlot: 'gameend_command',
+          zIndex: 2,
+          listSource: 'custom',
+          layout: createDefaultLayout({ mode: 'anchor', anchor: 'center', x: 0, y: 0, width: 320, height: 140 }),
+        }),
+      ],
+    },
   ];
 }
 

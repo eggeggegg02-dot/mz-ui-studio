@@ -71,7 +71,7 @@ export const TopBar: React.FC = () => {
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold tracking-wide text-indigo-300 uppercase">MZ UI Studio</span>
             <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-              v2.3
+              v2.4
             </span>
             {lastSavedAt && (
               <span

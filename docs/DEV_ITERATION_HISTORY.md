@@ -31,6 +31,7 @@
 | **Phase 7：復原／重做與自動暫存** | 2026-12-19 | 防誤刪與瀏覽器重整不遺失進度 | 新增 `historyStorage.ts`、Zustand 50 步 `past/future` 堆疊、拖曳／縮放手勢批次合併、`Ctrl+Z/Y` 全域快捷鍵與 `localStorage` 自動暫存 | ✅ **驗證通過**：每次拖曳合併為單一復原步數、重整自動經過 Schema 驗證還原；新增 5 項單元測試全過。 |
 | **Phase 8：二維空間焦點導航（2D Focus）** | 2026-12-19 | 鍵盤與手把依畫面幾何位置四向移動 | 新增 `spatialNavigation.ts`（共用幾何鄰近評分演算法），接通 `SimulatorModal`（方向鍵／WASD＋邊緣循環切換）與 `MZ_CustomUI_Runtime.js` v2.2（`Window_MZUI_PageLayer` 四向游標覆寫） | ✅ **驗證通過**：優先對齊同欄／同列按鈕，支援邊緣循環與邊界停駐；新增 4 項單元測試與 Runtime 網格測試全過。 |
 | **Phase 9：全子場景 Native-First 定位** | 2026-12-19 | 將原生視窗定位延伸至全部五大子選單 | 擴充 `NativeWindowSlot` 至 20 組槽位涵蓋 `Scene_Item` / `Scene_Skill` / `Scene_Equip` / `Scene_Status` / `Scene_Options`，於 `MZ_CustomUI_Runtime.js` v2.3 以 `installNativeSceneHooks()` 統一掛鉤與非遮罩 Overlay 疊加 | ✅ **驗證通過**：所有預設子頁面自動綁定對應槽位，並於模擬 MZ 環境驗證座標覆寫與原生回退；`npm run verify` 35/35 全過。 |
+| **Phase 10：全核心系統場景 Native-First＋畫布對齊排序＋進場動畫 (`v2.4`)** | 2026-12-20 | 補齊最後 3 大系統場景、提升畫布排版效率並加入流暢進場動畫 | 擴充 `NativeWindowSlot` 至 25 組涵蓋 `Scene_Save` / `Scene_Load` / `Scene_GameEnd`（子類覆寫零汙染 `Scene_File`）、新增 `layoutAlignment.ts` 六向對齊與 zIndex 排序工具列、`Ctrl/Cmd+D` 快速複製、以及 `uiAnimations.ts` 7 種三次方緩出進場動畫（貫通屬性面板、模擬器重播與 Runtime v2.4 零閒置耗能播放） | ✅ **驗證通過**：`npm run verify` 全過（43/43 單元測試＋正式版建置＋隱私與三大紅線複檢 0 違規）。 |
 
 ---
 

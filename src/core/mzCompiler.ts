@@ -50,7 +50,7 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
 
   return `/*:
  * @target MZ
- * @plugindesc [MZ UI Studio] Fixed Runtime Engine v2.3 — Loads data/CustomUI.json (Native-First All Scenes, Image & 9-Slice, 2D Spatial Focus, Zero Dependencies)
+ * @plugindesc [MZ UI Studio] Fixed Runtime Engine v2.4 — Loads data/CustomUI.json (Native-First All Scenes, Image & 9-Slice, 2D Spatial Focus, Zero Dependencies)
  * @author MZ UI Studio
  * @help
  * ============================================================================
@@ -550,6 +550,24 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
   // ==========================================================================
   // 2. Custom Overlay & HUD Layer (Window_Selectable Compatible)
   // ==========================================================================
+  MZUI.evaluateEntranceFrame = function (type, progress, slideDistance) {
+    const dist = slideDistance !== undefined ? slideDistance : 24;
+    const t = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 1));
+    if (!type || type === "none" || t >= 1) {
+      return { opacityMultiplier: 1, offsetX: 0, offsetY: 0, scale: 1 };
+    }
+    const inv = 1 - t;
+    const eased = 1 - inv * inv * inv;
+    const rem = 1 - eased;
+    if (type === "fade") return { opacityMultiplier: eased, offsetX: 0, offsetY: 0, scale: 1 };
+    if (type === "slide-up") return { opacityMultiplier: eased, offsetX: 0, offsetY: Math.round(dist * rem), scale: 1 };
+    if (type === "slide-down") return { opacityMultiplier: eased, offsetX: 0, offsetY: -Math.round(dist * rem), scale: 1 };
+    if (type === "slide-left") return { opacityMultiplier: eased, offsetX: Math.round(dist * rem), offsetY: 0, scale: 1 };
+    if (type === "slide-right") return { opacityMultiplier: eased, offsetX: -Math.round(dist * rem), offsetY: 0, scale: 1 };
+    if (type === "pop") return { opacityMultiplier: eased, offsetX: 0, offsetY: 0, scale: Number((0.85 + 0.15 * eased).toFixed(4)) };
+    return { opacityMultiplier: 1, offsetX: 0, offsetY: 0, scale: 1 };
+  };
+
   class Window_MZUI_PageLayer extends Window_Selectable {
     initialize(page, interactive) {
       const rect = new Rectangle(0, 0, Graphics.boxWidth, Graphics.boxHeight);
@@ -560,6 +578,14 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
       this._buttons = [];
       this._bitmapCache = new Map();
       this._refreshTick = 0;
+      this._animStartMs = Date.now();
+      this._maxAnimDurationMs = (page && Array.isArray(page.nodes) ? page.nodes : []).reduce((m, n) => {
+        const a = n && n.style && n.style.entranceAnimation;
+        if (!a || a === "none") return m;
+        const d = Math.max(50, Math.min(1500, Number(n.style.entranceDurationMs) || 220));
+        return Math.max(m, d);
+      }, 0);
+      this._animDone = this._maxAnimDurationMs === 0;
       this.opacity = 0;
       this.backOpacity = 0;
       this.padding = 0;
@@ -636,10 +662,26 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
 
       this._buttons = visibleNodes.filter((n) => n.type === "button");
 
+      const animElapsed = this._animDone ? 0 : Math.max(0, Date.now() - (this._animStartMs || 0));
       for (const node of visibleNodes) {
         const rect = this._rectMap.get(node.id);
         if (!rect) continue;
-        this.drawNode(node, rect);
+        const animType = node.style && node.style.entranceAnimation;
+        if (!this._animDone && animType && animType !== "none") {
+          const dur = Math.max(50, Math.min(1500, Number(node.style.entranceDurationMs) || 220));
+          const frame = MZUI.evaluateEntranceFrame(animType, Math.min(1, animElapsed / dur), 24);
+          const scaledW = Math.max(1, Math.round(rect.width * frame.scale));
+          const scaledH = Math.max(1, Math.round(rect.height * frame.scale));
+          const drawRect = {
+            x: rect.x + frame.offsetX + Math.round((rect.width - scaledW) / 2),
+            y: rect.y + frame.offsetY + Math.round((rect.height - scaledH) / 2),
+            width: scaledW,
+            height: scaledH,
+          };
+          this.drawNode(node, drawRect, frame.opacityMultiplier);
+        } else {
+          this.drawNode(node, rect, 1);
+        }
       }
     }
 
@@ -734,9 +776,10 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
       }
     }
 
-    drawNode(node, rect) {
+    drawNode(node, rect, alphaMultiplier) {
       const style = node.style || {};
-      const opacity = style.opacity !== undefined ? style.opacity : 1;
+      const baseOpacity = style.opacity !== undefined ? style.opacity : 1;
+      const opacity = baseOpacity * (alphaMultiplier !== undefined ? alphaMultiplier : 1);
       let drewNineSlice = false;
 
       if (style.borderStyle === "nine-slice" && style.nineSliceImage) {
@@ -866,7 +909,12 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
     update() {
       super.update();
       this._refreshTick++;
-      if (!this._interactive && this._refreshTick % 12 === 0) {
+      if (!this._animDone) {
+        if (Date.now() - (this._animStartMs || 0) >= this._maxAnimDurationMs) {
+          this._animDone = true;
+        }
+        this.refresh();
+      } else if (!this._interactive && this._refreshTick % 12 === 0) {
         this.refresh();
       }
       this.processOverlayTouch();
@@ -1206,6 +1254,26 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
     if (typeof Scene_Options !== "undefined") {
       installNativeSceneHooks(Scene_Options, "Scene_Options", [
         { slot: "options_list", rectMethod: "optionsWindowRect", createMethod: "createOptionsWindow", prop: "_optionsWindow" },
+      ]);
+    }
+
+    if (typeof Scene_Save !== "undefined") {
+      installNativeSceneHooks(Scene_Save, "Scene_Save", [
+        { slot: "save_help", rectMethod: "helpWindowRect", createMethod: "createHelpWindow", prop: "_helpWindow" },
+        { slot: "save_list", rectMethod: "listWindowRect", createMethod: "createListWindow", prop: "_listWindow" },
+      ]);
+    }
+
+    if (typeof Scene_Load !== "undefined") {
+      installNativeSceneHooks(Scene_Load, "Scene_Load", [
+        { slot: "load_help", rectMethod: "helpWindowRect", createMethod: "createHelpWindow", prop: "_helpWindow" },
+        { slot: "load_list", rectMethod: "listWindowRect", createMethod: "createListWindow", prop: "_listWindow" },
+      ]);
+    }
+
+    if (typeof Scene_GameEnd !== "undefined") {
+      installNativeSceneHooks(Scene_GameEnd, "Scene_GameEnd", [
+        { slot: "gameend_command", rectMethod: "commandWindowRect", createMethod: "createCommandWindow", prop: "_commandWindow" },
       ]);
     }
   }

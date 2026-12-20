@@ -1,5 +1,20 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Layers, Magnet, Plus, RotateCcw } from 'lucide-react';
+import {
+  AlertTriangle,
+  AlignHorizontalJustifyCenter,
+  AlignHorizontalJustifyEnd,
+  AlignHorizontalJustifyStart,
+  AlignVerticalJustifyCenter,
+  AlignVerticalJustifyEnd,
+  AlignVerticalJustifyStart,
+  ArrowDownToLine,
+  ArrowUpToLine,
+  Layers,
+  Magnet,
+  Plus,
+  RotateCcw,
+} from 'lucide-react';
+import { alignNodeToCanvas, type CanvasAlignMode } from '../../core/layoutAlignment';
 import { resolveImageAssetUrl } from '../../core/imageAssets';
 import { resolveDisplayColor } from '../../core/mzColors';
 import {
@@ -61,6 +76,7 @@ export const CanvasView: React.FC = () => {
     updateNode,
     deleteNode,
     resetActivePageTemplate,
+    reorderNodeZIndex,
     beginHistoryBatch,
     endHistoryBatch,
   } = useStudioStore();
@@ -386,6 +402,8 @@ export const CanvasView: React.FC = () => {
                 )
               : node.listSource === 'options'
               ? ['始終衝刺：ON', '記憶命令：OFF', 'BGM 音量：90%', 'SE 音量：90%']
+              : node.listSource === 'save_slots'
+              ? ['File 1 · Lv 12 · 01:24', 'File 2 · Lv 08 · 00:45', 'File 3 · (Empty)']
               : ['項目 1', '項目 2', '項目 3']
             ).map((label, idx) => (
               <div
@@ -506,6 +524,51 @@ export const CanvasView: React.FC = () => {
             </span>
           )}
         </div>
+
+        {selectedNode && selectedNode.parentId === null && (
+          <div className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-studio-surface/90 border border-studio-border">
+            {(
+              [
+                { mode: 'left', key: 'canvasAlignLeft', Icon: AlignHorizontalJustifyStart },
+                { mode: 'center-h', key: 'canvasAlignCenterH', Icon: AlignHorizontalJustifyCenter },
+                { mode: 'right', key: 'canvasAlignRight', Icon: AlignHorizontalJustifyEnd },
+                { mode: 'top', key: 'canvasAlignTop', Icon: AlignVerticalJustifyStart },
+                { mode: 'center-v', key: 'canvasAlignCenterV', Icon: AlignVerticalJustifyCenter },
+                { mode: 'bottom', key: 'canvasAlignBottom', Icon: AlignVerticalJustifyEnd },
+              ] as const
+            ).map(({ mode, key, Icon }) => (
+              <button
+                key={mode}
+                type="button"
+                title={t(key)}
+                onClick={() => {
+                  const patch = alignNodeToCanvas(selectedNode, resolution, mode as CanvasAlignMode);
+                  updateNode(selectedNode.id, (n) => ({ ...n, layout: { ...n.layout, ...patch } }));
+                }}
+                className="p-1 rounded hover:bg-indigo-600/30 text-slate-300 hover:text-white transition"
+              >
+                <Icon className="w-3.5 h-3.5" />
+              </button>
+            ))}
+            <span className="w-px h-3.5 bg-studio-border mx-0.5" />
+            <button
+              type="button"
+              title={t('bringToFront')}
+              onClick={() => reorderNodeZIndex(selectedNode.id, 'front')}
+              className="p-1 rounded hover:bg-indigo-600/30 text-slate-300 hover:text-white transition"
+            >
+              <ArrowUpToLine className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              title={t('sendToBack')}
+              onClick={() => reorderNodeZIndex(selectedNode.id, 'back')}
+              className="p-1 rounded hover:bg-indigo-600/30 text-slate-300 hover:text-white transition"
+            >
+              <ArrowDownToLine className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         <div className="flex items-center gap-1.5">
           {QUICK_ADD.map((item) => (
