@@ -256,6 +256,7 @@ export interface RawMZFileBundle {
   windowSkinDataUrl?: string | null;
   titleBgDataUrl?: string | null;
   imageAssets?: Record<string, string>;
+  seList?: string[];
   /** Primary v2 external design file: data/CustomUI.json */
   customUIJson?: string;
   /** @deprecated Legacy v1 embedded plugin fallback for one-time migration */
@@ -380,6 +381,10 @@ export function parseMZProjectBundle(bundle: RawMZFileBundle): ImportedMZProject
     windowSkinDataUrl: bundle.windowSkinDataUrl ?? null,
     titleBgDataUrl: bundle.titleBgDataUrl ?? null,
     imageAssets,
+    seList:
+      bundle.seList && bundle.seList.length > 0
+        ? Array.from(new Set(bundle.seList)).sort()
+        : ['Decision1', 'Decision2', 'Cursor1', 'Cursor2', 'Cancel2', 'Buzzer1', 'Equip1', 'Shop1', 'Save1', 'Load1'],
     extractedUIProject,
     rawFiles: {
       systemJson: bundle.systemJson,
@@ -449,6 +454,7 @@ export function createSampleMZProjectData(): ImportedMZProjectData {
     windowSkinDataUrl: null,
     titleBgDataUrl: null,
     imageAssets: {},
+    seList: ['Decision1', 'Decision2', 'Cursor1', 'Cursor2', 'Cancel2', 'Buzzer1', 'Equip1', 'Shop1', 'Save1', 'Load1'],
     extractedUIProject: null,
     rawFiles: {},
     loadedFileList: [],

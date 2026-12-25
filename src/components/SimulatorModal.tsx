@@ -123,6 +123,9 @@ export const SimulatorModal: React.FC = () => {
   };
 
   const triggerNodeAction = (node: UINode) => {
+    if (node.okSe) {
+      pushLog(`🔊 SE: ${node.okSe}`);
+    }
     const act = node.action;
     if (act.type === 'none') {
       pushLog(`點擊「${node.text || node.name}」（未綁定動作）`);
@@ -236,7 +239,13 @@ export const SimulatorModal: React.FC = () => {
         });
         if (nextId) {
           const nextIdx = visibleButtons.findIndex((b) => b.id === nextId);
-          if (nextIdx >= 0) setFocusIdx(nextIdx);
+          if (nextIdx >= 0) {
+            setFocusIdx(nextIdx);
+            const nextBtn = visibleButtons[nextIdx];
+            if (nextBtn?.cursorSe) {
+              pushLog(`🔊 Cursor SE: ${nextBtn.cursorSe}`);
+            }
+          }
         }
       } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
@@ -385,7 +394,15 @@ export const SimulatorModal: React.FC = () => {
           boxShadow: isFocused ? '0 0 12px rgba(129,140,248,0.85)' : undefined,
           ...flexStyles,
         }}
-        className={`select-none transition ${node.type === 'button' ? 'cursor-pointer hover:brightness-125' : ''}`}
+        className={`select-none transition ${node.type === 'button' ? 'cursor-pointer hover:brightness-125' : ''} ${
+          isFocused && node.style.focusEffect === 'pulse'
+            ? 'animate-pulse'
+            : isFocused && node.style.focusEffect === 'lift'
+            ? '-translate-y-1'
+            : isFocused && node.style.focusEffect === 'scale'
+            ? 'scale-105'
+            : ''
+        }`}
       >
         {node.type === 'text' && (
           <div className="w-full h-full flex items-center" style={{ justifyContent: node.style.textAlign === 'center' ? 'center' : node.style.textAlign === 'right' ? 'flex-end' : 'flex-start' }}>
@@ -428,6 +445,57 @@ export const SimulatorModal: React.FC = () => {
               {node.imagePath || t('imageNotSetPlaceholder')}
             </div>
           ))}
+        {node.type === 'icon' && (() => {
+          const iconIdx = Math.max(0, Math.floor(node.iconIndex ?? 0));
+          const col = iconIdx % 16;
+          const row = Math.floor(iconIdx / 16);
+          const iconSetUrl = resolveImageAssetUrl('img/system/IconSet.png', mzData.imageAssets, null);
+          const iw = rect ? rect.width : node.layout.width || 32;
+          const ih = rect ? rect.height : node.layout.height || 32;
+          return iconSetUrl ? (
+            <div
+              className="w-full h-full pointer-events-none"
+              style={{
+                backgroundImage: `url("${iconSetUrl}")`,
+                backgroundSize: `${iw * 16}px auto`,
+                backgroundPosition: `-${col * iw}px -${row * ih}px`,
+                backgroundRepeat: 'no-repeat',
+                imageRendering: 'pixelated',
+              }}
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center rounded bg-amber-500/15 border border-amber-400/40 text-[10px] font-mono text-amber-200">
+              #{iconIdx}
+            </div>
+          );
+        })()}
+        {node.type === 'face' && (() => {
+          const partyIdx = (node.dataBinding.partyIndex ?? 1) - 1;
+          const actor = mzData.actors[partyIdx] ?? mzData.actors[0];
+          const fName = node.faceSource === 'static' ? node.faceName || 'Actor1' : actor?.faceName || node.faceName || 'Actor1';
+          const fIdx = Math.max(0, Math.min(7, node.faceSource === 'static' ? node.faceIndex ?? 0 : actor?.faceIndex ?? node.faceIndex ?? 0));
+          const faceUrl = resolveImageAssetUrl(`img/faces/${fName}.png`, mzData.imageAssets, null);
+          const col = fIdx % 4;
+          const row = Math.floor(fIdx / 4);
+          return faceUrl ? (
+            <div
+              className="w-full h-full pointer-events-none"
+              style={{
+                backgroundImage: `url("${faceUrl}")`,
+                backgroundSize: '400% 200%',
+                backgroundPosition: `${(col / 3) * 100}% ${row * 100}%`,
+                backgroundRepeat: 'no-repeat',
+              }}
+            />
+          ) : (
+            <div className="w-full h-full flex flex-col items-center justify-center text-center px-1 bg-teal-500/10 border border-dashed border-teal-400/50 rounded text-[10px] text-teal-200">
+              <span className="font-semibold truncate max-w-full">
+                {node.faceSource === 'static' ? fName : actor?.name || `Party #${partyIdx + 1}`}
+              </span>
+              <span className="text-[9px] text-teal-300/70">Face [{fIdx}]</span>
+            </div>
+          );
+        })()}
         {node.type === 'list' && (
           <div className="w-full h-full space-y-1 text-xs">
             {(node.listSource === 'items'

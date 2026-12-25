@@ -9,6 +9,7 @@ export interface RectBox {
 }
 
 export type CanvasAlignMode = 'left' | 'center-h' | 'right' | 'top' | 'center-v' | 'bottom';
+export type MultiAlignMode = CanvasAlignMode | 'distribute-h' | 'distribute-v';
 export type ZOrderAction = 'front' | 'back' | 'forward' | 'backward';
 
 /**
@@ -64,6 +65,81 @@ export function alignNodeToCanvas(
   const currentRect = computeNodeRect(node, resolution);
   const nextRect = computeAlignedRect(currentRect, canvasW, canvasH, mode, margin);
   return rectToLayoutPatch(node.layout, nextRect, resolution);
+}
+
+/**
+ * Align or evenly distribute 2+ unlocked root nodes relative to their collective bounding box.
+ */
+export function alignMultipleNodes(
+  nodes: UINode[],
+  targetIds: string[],
+  resolution: ResolutionPreset,
+  mode: MultiAlignMode
+): Record<string, Partial<NodeLayout>> {
+  const idSet = new Set(targetIds);
+  const targets = nodes.filter((n) => idSet.has(n.id) && n.parentId === null && !n.locked);
+  if (targets.length < 2) return {};
+
+  const items = targets.map((node) => ({
+    node,
+    rect: computeNodeRect(node, resolution),
+  }));
+
+  const patches: Record<string, Partial<NodeLayout>> = {};
+
+  if (mode === 'distribute-h') {
+    if (items.length < 3) return {};
+    const sorted = [...items].sort((a, b) => a.rect.x - b.rect.x || a.node.id.localeCompare(b.node.id));
+    const minX = sorted[0].rect.x;
+    const maxRight = Math.max(...sorted.map((i) => i.rect.x + i.rect.width));
+    const totalW = sorted.reduce((acc, i) => acc + i.rect.width, 0);
+    const gap = (maxRight - minX - totalW) / (sorted.length - 1);
+    let cursor = minX;
+    for (const item of sorted) {
+      const nextRect = { ...item.rect, x: Math.round(cursor) };
+      patches[item.node.id] = rectToLayoutPatch(item.node.layout, nextRect, resolution);
+      cursor += item.rect.width + gap;
+    }
+    return patches;
+  }
+
+  if (mode === 'distribute-v') {
+    if (items.length < 3) return {};
+    const sorted = [...items].sort((a, b) => a.rect.y - b.rect.y || a.node.id.localeCompare(b.node.id));
+    const minY = sorted[0].rect.y;
+    const maxBottom = Math.max(...sorted.map((i) => i.rect.y + i.rect.height));
+    const totalH = sorted.reduce((acc, i) => acc + i.rect.height, 0);
+    const gap = (maxBottom - minY - totalH) / (sorted.length - 1);
+    let cursor = minY;
+    for (const item of sorted) {
+      const nextRect = { ...item.rect, y: Math.round(cursor) };
+      patches[item.node.id] = rectToLayoutPatch(item.node.layout, nextRect, resolution);
+      cursor += item.rect.height + gap;
+    }
+    return patches;
+  }
+
+  const minX = Math.min(...items.map((i) => i.rect.x));
+  const maxRight = Math.max(...items.map((i) => i.rect.x + i.rect.width));
+  const minY = Math.min(...items.map((i) => i.rect.y));
+  const maxBottom = Math.max(...items.map((i) => i.rect.y + i.rect.height));
+  const centerX = (minX + maxRight) / 2;
+  const centerY = (minY + maxBottom) / 2;
+
+  for (const item of items) {
+    let x = item.rect.x;
+    let y = item.rect.y;
+    if (mode === 'left') x = minX;
+    else if (mode === 'center-h') x = Math.round(centerX - item.rect.width / 2);
+    else if (mode === 'right') x = Math.round(maxRight - item.rect.width);
+    else if (mode === 'top') y = minY;
+    else if (mode === 'center-v') y = Math.round(centerY - item.rect.height / 2);
+    else if (mode === 'bottom') y = Math.round(maxBottom - item.rect.height);
+
+    const nextRect = { ...item.rect, x, y };
+    patches[item.node.id] = rectToLayoutPatch(item.node.layout, nextRect, resolution);
+  }
+  return patches;
 }
 
 /**

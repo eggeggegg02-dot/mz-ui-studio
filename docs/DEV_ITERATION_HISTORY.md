@@ -7,7 +7,7 @@
 ## 一、專案建立與 Clean-Room 開發來源聲明
 
 - **專案名稱**：**MZ UI Studio**（RPG Maker MZ 通用視覺化 UI 框架編輯器與原生插件編譯器）
-- **開發期間**：`2026-12-14` ～ `2026-12-19`（UTC+8）
+- **開發期間**：`2026-12-14` ～ `2026-12-26`（UTC+8）
 - **專案目錄**：Repository root（`./`）
 - **實機驗證環境**：RPG Maker MZ 1.10.0（獨立空白測試專案，預設解析度 `816×624`）
 - **授權條款**：MIT License（詳見根目錄 `LICENSE`）
@@ -32,6 +32,7 @@
 | **Phase 8：二維空間焦點導航（2D Focus）** | 2026-12-19 | 鍵盤與手把依畫面幾何位置四向移動 | 新增 `spatialNavigation.ts`（共用幾何鄰近評分演算法），接通 `SimulatorModal`（方向鍵／WASD＋邊緣循環切換）與 `MZ_CustomUI_Runtime.js` v2.2（`Window_MZUI_PageLayer` 四向游標覆寫） | ✅ **驗證通過**：優先對齊同欄／同列按鈕，支援邊緣循環與邊界停駐；新增 4 項單元測試與 Runtime 網格測試全過。 |
 | **Phase 9：全子場景 Native-First 定位** | 2026-12-19 | 將原生視窗定位延伸至全部五大子選單 | 擴充 `NativeWindowSlot` 至 20 組槽位涵蓋 `Scene_Item` / `Scene_Skill` / `Scene_Equip` / `Scene_Status` / `Scene_Options`，於 `MZ_CustomUI_Runtime.js` v2.3 以 `installNativeSceneHooks()` 統一掛鉤與非遮罩 Overlay 疊加 | ✅ **驗證通過**：所有預設子頁面自動綁定對應槽位，並於模擬 MZ 環境驗證座標覆寫與原生回退；`npm run verify` 35/35 全過。 |
 | **Phase 10：全核心系統場景 Native-First＋畫布對齊排序＋進場動畫 (`v2.4`)** | 2026-12-20 | 補齊最後 3 大系統場景、提升畫布排版效率並加入流暢進場動畫 | 擴充 `NativeWindowSlot` 至 25 組涵蓋 `Scene_Save` / `Scene_Load` / `Scene_GameEnd`（子類覆寫零汙染 `Scene_File`）、新增 `layoutAlignment.ts` 六向對齊與 zIndex 排序工具列、`Ctrl/Cmd+D` 快速複製、以及 `uiAnimations.ts` 7 種三次方緩出進場動畫（貫通屬性面板、模擬器重播與 Runtime v2.4 零閒置耗能播放） | ✅ **驗證通過**：`npm run verify` 全過（43/43 單元測試＋正式版建置＋隱私與三大紅線複檢 0 違規）。 |
+| **Phase 11：IconSet／臉圖節點＋按鈕焦點微特效與自訂 SE＋畫布多選等距與跨頁貼上 (`v2.5`)** | 2026-12-26 | 完整對接 MZ 原生圖示／臉圖／音效素材並強化大型版面編輯效率 | `ImportModal` 新增掃描 `img/faces/` 與 `audio/se/`、`InspectorPanel` 新增 16 欄分頁 IconSet 選取器與動態隊伍／固定臉圖節點、`MZ_CustomUI_Runtime.js` v2.5 實作 `drawIconNode`／`drawFaceNode`／`MZUI.playCustomSe()` 與 4 種焦點微特效（`none`/`pulse`/`lift`/`scale`）；`TreeView` 加入鎖定／隱藏、`CanvasView` 與 `layoutAlignment.ts` 實作 `Shift+點選` 多選拖曳／對齊／3+ 元件等距分佈與 `Ctrl+C/V` 跨頁複製貼上 | ✅ **驗證通過**：新增 `v05Features.test.ts`（4 tests），`npm run verify` 全過（47 passed / 7 skipped、`tsc` 0 errors、`vite build` 通過）。 |
 
 ---
 
@@ -52,21 +53,24 @@
 
 ## 四、自動化測試與建置驗證紀錄
 
-最新一次完整驗證（`2026-12-19`，`npm run verify` = `tsc --noEmit && vitest run && vite build`）：
+最新一次完整驗證（`2026-12-26`，`npm run verify` = `tsc --noEmit && vitest run && vite build`）：
 
 - **TypeScript 靜態檢查**：0 errors
-- **Vitest 自動化測試**：**8 個測試檔通過、1 個環境相依測試跳過（35 passed / 7 skipped）**
+- **Vitest 自動化測試**：**11 個測試檔通過、1 個環境相依測試跳過（47 passed / 7 skipped）**
+  - `src/core/__tests__/v05Features.test.ts`（4 tests）：IconSet／臉圖節點編譯、焦點微特效與自訂 SE 輸出、多選等距分佈與跨頁複製貼上
+  - `src/core/__tests__/layoutAlignment.test.ts`（4 tests）：六向對齊（`absolute`/`anchor`/`percent`）與兄弟層級 zIndex 排序
+  - `src/core/__tests__/uiAnimations.test.ts`（3 tests）：7 種進場動畫曲線與時長夾限
   - `src/core/__tests__/imageAssets.test.ts`（5 tests）：圖片路徑正規化、目錄過濾與九宮格素材解析
   - `src/core/__tests__/historyAndAutosave.test.ts`（5 tests）：50 步復原／重做、拖曳批次合併、無操作丟棄、`localStorage` 自動暫存與損毀容錯
   - `src/core/__tests__/spatialNavigation.test.ts`（4 tests）：3×3 網格四向導航、邊緣循環／邊界停駐、斜向權重與巢狀容器座標計算
   - `src/core/__tests__/jsonPatcher.test.ts`（4 tests）：`System.json` / `CommonEvents.json` 無損定點補丁與 index `0: null` 保護
-  - `src/core/__tests__/mzCompiler.test.ts`（2 tests）：v2.3 雙軌輸出、語法檢查、模擬 MZ 環境 2D 空間導航與五大子場景 Native-First 座標覆寫／回退
+  - `src/core/__tests__/mzCompiler.test.ts`（3 tests）：v2.5 雙軌輸出、語法檢查、模擬 MZ 環境 2D 空間導航與全核心子場景 Native-First 座標覆寫／回退
   - `src/core/__tests__/mzParser.test.ts`（6 tests）：MZ 專案解析與舊版 `nativeSlot` 遷移
   - `src/core/__tests__/schemaValidator.test.ts`（5 tests）：邊界檢查、重疊偵測與座標換算
   - `tests/i18n.test.ts`（4 tests）：中／日／英三語鍵值一致性、非空檢查與變數插值
   - `tests/mzRuntimeIntegration.test.ts`（7 tests）：透過環境變數 `MZ_PROJECT_DIR` 指向真實 `rmmz_scenes.js` 時執行（無本機 MZ 專案之 CI 環境透過 `HAS_MZ_PROJECT` 自動優雅跳過）
 - **正式版建置（`vite build`）**：通過（`base: './'`，可直接部署至 GitHub Pages 子路徑）
-- **實機遊戲驗證**：`v2.0` 核心架構（標題／HUD／主選單）已於 RPG Maker MZ 1.10.0 空白基準專案實機通過；`v2.1`–`v2.3` 新增項目（圖片與九宮格、2D 焦點導航、五大子場景定位）已完成自動化單元測試與模擬執行驗證，歡迎社群於實機專案測試回饋。
+- **實機遊戲驗證**：`v2.0` 核心架構（標題／HUD／主選單）已於 RPG Maker MZ 1.10.0 空白基準專案實機通過；`v2.1`–`v2.5` 新增項目已完成自動化單元測試與模擬執行驗證，歡迎社群於實機專案測試回饋。
 
 ---
 

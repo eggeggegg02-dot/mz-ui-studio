@@ -95,7 +95,12 @@ export const UI_THEME_PRESETS: UIThemePreset[] = [
 ];
 
 export function applyThemeToNode(node: UINode, theme: UIThemePreset): UINode {
-  const isTransparent = node.type === 'text' || node.type === 'container';
+  const isTransparent =
+    node.type === 'text' ||
+    node.type === 'container' ||
+    node.type === 'image' ||
+    node.type === 'icon' ||
+    node.type === 'face';
   const isButton = node.type === 'button';
 
   return {

@@ -28,6 +28,8 @@ export type UINodeType =
   | 'button'
   | 'text'
   | 'image'
+  | 'icon'
+  | 'face'
   | 'gauge'
   | 'list';
 
@@ -58,6 +60,8 @@ export type EntranceAnimationType =
   | 'slide-left'
   | 'slide-right'
   | 'pop';
+
+export type FocusEffectType = 'none' | 'pulse' | 'lift' | 'scale';
 
 export type TextAlign = 'left' | 'center' | 'right';
 
@@ -119,6 +123,8 @@ export interface NodeStyle {
   entranceAnimation?: EntranceAnimationType;
   /** Entrance animation duration in milliseconds (50-1500, default 220) */
   entranceDurationMs?: number;
+  /** Optional micro-effect when a button is focused in Simulator / MZ Runtime */
+  focusEffect?: FocusEffectType;
 }
 
 export type NativeActionId =
@@ -207,6 +213,26 @@ export interface UINode {
   style: NodeStyle;
   text?: string;
   imagePath?: string;
+  /** 0-based index into img/system/IconSet.png (16 cols, 32x32 tiles) for type === 'icon' */
+  iconIndex?: number;
+  /** Dynamic party face or static face sheet for type === 'face' */
+  faceSource?: 'party' | 'static';
+  /** Face sheet basename without extension (e.g. 'Actor1') when faceSource === 'static' */
+  faceName?: string;
+  /** 0..7 slot index in 4x2 144x144 face sheet when faceSource === 'static' */
+  faceIndex?: number;
+  /** Optional custom SE basename (audio/se/) played when button is confirmed */
+  okSe?: string;
+  /** Optional custom SE basename (audio/se/) played when cursor focuses this button */
+  cursorSe?: string;
+  /** Optional SE volume (0-100, default 90) */
+  seVolume?: number;
+  /** Optional SE pitch (50-150, default 100) */
+  sePitch?: number;
+  /** Editor-only: lock node against accidental drag/resize/delete on canvas */
+  locked?: boolean;
+  /** Editor-only: hide node on editor canvas without affecting exported MZ runtime */
+  editorHidden?: boolean;
   action: ActionBinding;
   dataBinding: DataBinding;
   /** Optional list preview items or metadata for list nodes */

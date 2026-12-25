@@ -1,5 +1,10 @@
 import { create } from 'zustand';
-import { computeZIndexReorder, type ZOrderAction } from '../core/layoutAlignment';
+import {
+  alignMultipleNodes,
+  computeZIndexReorder,
+  type MultiAlignMode,
+  type ZOrderAction,
+} from '../core/layoutAlignment';
 import { createDefaultLayout, createDefaultPages, createDefaultProject, createDefaultStyle } from '../core/defaultTemplates';
 import {
   clearAutosaveProject,
@@ -27,6 +32,8 @@ interface StudioState {
   mzData: ImportedMZProjectData;
   activePageId: string;
   selectedNodeId: string | null;
+  selectedNodeIds: string[];
+  clipboardNodes: UINode[];
   viewMode: StudioViewMode;
   resolution: ResolutionPreset;
   locale: StudioLocale;
@@ -47,6 +54,8 @@ interface StudioState {
   setSnapEnabled: (enabled: boolean) => void;
   setActivePage: (pageId: string) => void;
   selectNode: (nodeId: string | null) => void;
+  toggleSelectNode: (nodeId: string) => void;
+  setSelectedNodeIds: (ids: string[]) => void;
   setImportModalOpen: (open: boolean) => void;
   setThemeModalOpen: (open: boolean) => void;
   setSimulatorOpen: (open: boolean) => void;
@@ -71,9 +80,15 @@ interface StudioState {
 
   addNode: (type: UINodeType, parentId?: string | null) => void;
   updateNode: (nodeId: string, updater: (node: UINode) => UINode) => void;
+  updateNodesBatch: (patches: Record<string, (node: UINode) => UINode>) => void;
   deleteNode: (nodeId: string) => void;
   duplicateNode: (nodeId: string) => void;
   reorderNodeZIndex: (nodeId: string, action: ZOrderAction) => void;
+  toggleNodeLock: (nodeId: string) => void;
+  toggleNodeEditorHidden: (nodeId: string) => void;
+  alignSelectedNodes: (mode: MultiAlignMode) => void;
+  copySelectedNodes: () => number;
+  pasteClipboardNodes: () => number;
 }
 
 function makeId(prefix: string): string {
@@ -86,6 +101,8 @@ const NODE_TYPE_LABELS: Record<UINodeType, string> = {
   button: '互動按鈕',
   text: '文字標籤',
   image: '圖片元件',
+  icon: 'MZ 圖示',
+  face: '角色臉圖',
   gauge: '數值進度條',
   list: '捲動清單',
 };
@@ -119,6 +136,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   mzData: createSampleMZProjectData(),
   activePageId: initialProject.pages[0].id,
   selectedNodeId: initialProject.pages[0].nodes[0]?.id ?? null,
+  selectedNodeIds: initialProject.pages[0].nodes[0]?.id ? [initialProject.pages[0].nodes[0].id] : [],
+  clipboardNodes: [],
   viewMode: 'canvas',
   resolution: initialProject.targetResolution,
   locale: resolveInitialLocale(),
@@ -239,13 +258,41 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setActivePage: (activePageId) =>
     set((state) => {
       const target = state.project.pages.find((p) => p.id === activePageId);
+      const firstId = target?.nodes[0]?.id ?? null;
       return {
         activePageId,
-        selectedNodeId: target?.nodes[0]?.id ?? null,
+        selectedNodeId: firstId,
+        selectedNodeIds: firstId ? [firstId] : [],
       };
     }),
 
-  selectNode: (selectedNodeId) => set({ selectedNodeId }),
+  selectNode: (selectedNodeId) =>
+    set({
+      selectedNodeId,
+      selectedNodeIds: selectedNodeId ? [selectedNodeId] : [],
+    }),
+
+  toggleSelectNode: (nodeId) =>
+    set((state) => {
+      const exists = state.selectedNodeIds.includes(nodeId);
+      const nextIds = exists
+        ? state.selectedNodeIds.filter((id) => id !== nodeId)
+        : [...state.selectedNodeIds, nodeId];
+      const primary = nextIds.length > 0 ? nextIds[nextIds.length - 1] : null;
+      return {
+        selectedNodeId: primary,
+        selectedNodeIds: nextIds,
+      };
+    }),
+
+  setSelectedNodeIds: (ids) =>
+    set(() => {
+      const unique = Array.from(new Set(ids));
+      return {
+        selectedNodeIds: unique,
+        selectedNodeId: unique.length > 0 ? unique[unique.length - 1] : null,
+      };
+    }),
   setImportModalOpen: (importModalOpen) => set({ importModalOpen }),
   setThemeModalOpen: (themeModalOpen) => set({ themeModalOpen }),
   setSimulatorOpen: (simulatorOpen) => set({ simulatorOpen }),
@@ -446,13 +493,49 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         layout: createDefaultLayout({
           x: isChild ? 0 : 40,
           y: isChild ? 0 : 40,
-          width: type === 'button' ? 180 : type === 'text' ? 200 : type === 'gauge' ? 200 : type === 'image' ? 160 : 280,
-          height: type === 'button' ? 42 : type === 'text' ? 32 : type === 'gauge' ? 24 : type === 'image' ? 160 : 160,
+          width:
+            type === 'button'
+              ? 180
+              : type === 'text'
+              ? 200
+              : type === 'gauge'
+              ? 200
+              : type === 'icon'
+              ? 48
+              : type === 'face'
+              ? 144
+              : type === 'image'
+              ? 160
+              : 280,
+          height:
+            type === 'button'
+              ? 42
+              : type === 'text'
+              ? 32
+              : type === 'gauge'
+              ? 24
+              : type === 'icon'
+              ? 48
+              : type === 'face'
+              ? 144
+              : type === 'image'
+              ? 160
+              : 160,
           flexDirection: type === 'container' || type === 'window' ? 'column' : 'none',
         }),
         style: createDefaultStyle({
-          borderStyle: type === 'text' || type === 'container' || type === 'image' ? 'none' : type === 'button' ? 'rounded-solid' : 'windowskin',
-          backgroundColor: type === 'text' || type === 'container' || type === 'image' ? 'transparent' : type === 'button' ? '#232c47' : '#1a2035',
+          borderStyle:
+            type === 'text' || type === 'container' || type === 'image' || type === 'icon'
+              ? 'none'
+              : type === 'button'
+              ? 'rounded-solid'
+              : 'windowskin',
+          backgroundColor:
+            type === 'text' || type === 'container' || type === 'image' || type === 'icon' || type === 'face'
+              ? 'transparent'
+              : type === 'button'
+              ? '#232c47'
+              : '#1a2035',
           textAlign: type === 'button' ? 'center' : 'left',
           gaugeColor1: type === 'gauge' ? '#e08040' : undefined,
           gaugeColor2: type === 'gauge' ? '#f0c040' : undefined,
@@ -460,8 +543,17 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         }),
         text: type === 'button' ? '按鈕文字' : type === 'text' ? '範例文字' : type === 'gauge' ? 'HP' : undefined,
         imagePath: type === 'image' ? '' : undefined,
+        iconIndex: type === 'icon' ? 16 : undefined,
+        faceSource: type === 'face' ? 'party' : undefined,
+        faceName: type === 'face' ? 'Actor1' : undefined,
+        faceIndex: type === 'face' ? 0 : undefined,
         action: { type: 'none' },
-        dataBinding: type === 'gauge' ? { source: 'actor_hp', partyIndex: 1 } : { source: 'static' },
+        dataBinding:
+          type === 'gauge'
+            ? { source: 'actor_hp', partyIndex: 1 }
+            : type === 'face'
+            ? { source: 'actor_name', partyIndex: 1 }
+            : { source: 'static' },
         listSource: type === 'list' ? 'custom' : undefined,
       };
 
@@ -472,6 +564,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       return {
         ...commitProjectUpdate(state, { ...state.project, pages, updatedAt: new Date().toISOString() }),
         selectedNodeId: newNodeId,
+        selectedNodeIds: [newNodeId],
       };
     }),
 
@@ -482,6 +575,20 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         return {
           ...p,
           nodes: p.nodes.map((n) => (n.id === nodeId ? updater(n) : n)),
+        };
+      });
+      return commitProjectUpdate(state, { ...state.project, pages, updatedAt: new Date().toISOString() });
+    }),
+
+  updateNodesBatch: (patches) =>
+    set((state) => {
+      const keys = Object.keys(patches);
+      if (keys.length === 0) return state;
+      const pages = state.project.pages.map((p) => {
+        if (p.id !== state.activePageId) return p;
+        return {
+          ...p,
+          nodes: p.nodes.map((n) => (patches[n.id] ? patches[n.id](n) : n)),
         };
       });
       return commitProjectUpdate(state, { ...state.project, pages, updatedAt: new Date().toISOString() });
@@ -563,4 +670,125 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
       return commitProjectUpdate(state, { ...state.project, pages, updatedAt: new Date().toISOString() });
     }),
+
+  toggleNodeLock: (nodeId) =>
+    set((state) => {
+      const pages = state.project.pages.map((p) =>
+        p.id === state.activePageId
+          ? { ...p, nodes: p.nodes.map((n) => (n.id === nodeId ? { ...n, locked: !n.locked } : n)) }
+          : p
+      );
+      return commitProjectUpdate(state, { ...state.project, pages, updatedAt: new Date().toISOString() });
+    }),
+
+  toggleNodeEditorHidden: (nodeId) =>
+    set((state) => {
+      const pages = state.project.pages.map((p) =>
+        p.id === state.activePageId
+          ? {
+              ...p,
+              nodes: p.nodes.map((n) =>
+                n.id === nodeId ? { ...n, editorHidden: !n.editorHidden } : n
+              ),
+            }
+          : p
+      );
+      return commitProjectUpdate(state, { ...state.project, pages, updatedAt: new Date().toISOString() });
+    }),
+
+  alignSelectedNodes: (mode) =>
+    set((state) => {
+      const activePage = state.project.pages.find((p) => p.id === state.activePageId);
+      if (!activePage || state.selectedNodeIds.length < 2) return state;
+      const layoutPatches = alignMultipleNodes(
+        activePage.nodes,
+        state.selectedNodeIds,
+        state.resolution,
+        mode
+      );
+      if (Object.keys(layoutPatches).length === 0) return state;
+      const pages = state.project.pages.map((p) =>
+        p.id === state.activePageId
+          ? {
+              ...p,
+              nodes: p.nodes.map((n) =>
+                layoutPatches[n.id] ? { ...n, layout: { ...n.layout, ...layoutPatches[n.id] } } : n
+              ),
+            }
+          : p
+      );
+      return commitProjectUpdate(state, { ...state.project, pages, updatedAt: new Date().toISOString() });
+    }),
+
+  copySelectedNodes: () => {
+    const state = get();
+    const activePage = state.project.pages.find((p) => p.id === state.activePageId);
+    if (!activePage) return 0;
+    const baseIds =
+      state.selectedNodeIds.length > 0
+        ? state.selectedNodeIds
+        : state.selectedNodeId
+        ? [state.selectedNodeId]
+        : [];
+    if (baseIds.length === 0) return 0;
+
+    // Include descendants of any selected containers/windows
+    const toCopy = new Set<string>(baseIds);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const n of activePage.nodes) {
+        if (n.parentId && toCopy.has(n.parentId) && !toCopy.has(n.id)) {
+          toCopy.add(n.id);
+          changed = true;
+        }
+      }
+    }
+    const copies = activePage.nodes
+      .filter((n) => toCopy.has(n.id))
+      .map((n) => structuredClone(n));
+    set({ clipboardNodes: copies });
+    return copies.length;
+  },
+
+  pasteClipboardNodes: () => {
+    const state = get();
+    if (state.clipboardNodes.length === 0) return 0;
+    const activePage = state.project.pages.find((p) => p.id === state.activePageId);
+    if (!activePage) return 0;
+
+    const idMap = new Map<string, string>();
+    for (const src of state.clipboardNodes) {
+      idMap.set(src.id, makeId(src.type));
+    }
+
+    const pasted: UINode[] = state.clipboardNodes.map((src) => {
+      const mappedParent = src.parentId && idMap.has(src.parentId) ? idMap.get(src.parentId)! : null;
+      const clone = structuredClone(src);
+      clone.id = idMap.get(src.id)!;
+      clone.parentId = mappedParent;
+      clone.locked = false;
+      if (mappedParent === null) {
+        clone.layout = {
+          ...clone.layout,
+          x: clone.layout.x + 16,
+          y: clone.layout.y + 16,
+        };
+      }
+      return clone;
+    });
+
+    const pastedRootIds = pasted.filter((n) => n.parentId === null).map((n) => n.id);
+    const nextSelectedIds = pastedRootIds.length > 0 ? pastedRootIds : pasted.map((n) => n.id);
+
+    const pages = state.project.pages.map((p) =>
+      p.id === state.activePageId ? { ...p, nodes: [...p.nodes, ...pasted] } : p
+    );
+    set({
+      ...commitProjectUpdate(state, { ...state.project, pages, updatedAt: new Date().toISOString() }),
+      selectedNodeIds: nextSelectedIds,
+      selectedNodeId: nextSelectedIds[nextSelectedIds.length - 1] ?? null,
+    });
+    return pasted.length;
+  },
 }));

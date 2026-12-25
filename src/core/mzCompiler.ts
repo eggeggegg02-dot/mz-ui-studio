@@ -50,7 +50,7 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
 
   return `/*:
  * @target MZ
- * @plugindesc [MZ UI Studio] Fixed Runtime Engine v2.4 — Loads data/CustomUI.json (Native-First All Scenes, Image & 9-Slice, 2D Spatial Focus, Zero Dependencies)
+ * @plugindesc [MZ UI Studio] Fixed Runtime Engine v2.5 — Loads data/CustomUI.json (Native-First All Scenes, IconSet/Face, 9-Slice, Animations/SE, 2D Focus)
  * @author MZ UI Studio
  * @help
  * ============================================================================
@@ -469,6 +469,46 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
       return currentIndex;
     },
 
+    playCustomSe(name, volume, pitch) {
+      if (!name || typeof AudioManager === "undefined" || !AudioManager.playSe) return false;
+      AudioManager.playSe({
+        name: String(name).trim(),
+        volume: Math.max(0, Math.min(100, Number(volume) || 90)),
+        pitch: Math.max(50, Math.min(150, Number(pitch) || 100)),
+        pan: 0,
+      });
+      return true;
+    },
+
+    resolveFaceInfo(node) {
+      if (!node) return null;
+      if (node.faceSource === "static") {
+        if (!node.faceName) return null;
+        return {
+          faceName: String(node.faceName),
+          faceIndex: Math.max(0, Math.min(7, Number(node.faceIndex) || 0)),
+        };
+      }
+      const partyIdx = ((node.dataBinding && node.dataBinding.partyIndex) || 1) - 1;
+      const actor =
+        typeof $gameParty !== "undefined" && $gameParty && $gameParty.members
+          ? $gameParty.members()[partyIdx] || $gameParty.leader()
+          : null;
+      if (actor && typeof actor.faceName === "function") {
+        return {
+          faceName: actor.faceName(),
+          faceIndex: typeof actor.faceIndex === "function" ? actor.faceIndex() : 0,
+        };
+      }
+      if (node.faceName) {
+        return {
+          faceName: String(node.faceName),
+          faceIndex: Math.max(0, Math.min(7, Number(node.faceIndex) || 0)),
+        };
+      }
+      return null;
+    },
+
     executeAction(action, scene) {
       if (!action || action.type === "none") return;
       if (action.type === "native_scene") {
@@ -633,6 +673,23 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
         } else {
           this.select(nextIdx);
         }
+        const nextBtn = this._buttons[nextIdx];
+        if (nextBtn && nextBtn.cursorSe) {
+          MZUI.playCustomSe(nextBtn.cursorSe, nextBtn.seVolume, nextBtn.sePitch);
+        }
+        this.refresh();
+      }
+    }
+
+    playOkSound() {
+      const btn = this.selectedButtonNode();
+      if (btn && btn.okSe && MZUI.playCustomSe(btn.okSe, btn.seVolume, btn.sePitch)) {
+        return;
+      }
+      if (super.playOkSound) {
+        super.playOkSound();
+      } else if (typeof SoundManager !== "undefined" && SoundManager.playOk) {
+        SoundManager.playOk();
       }
     }
 
@@ -776,16 +833,102 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
       }
     }
 
+    loadIconSetBitmap() {
+      if (typeof ImageManager === "undefined" || !ImageManager.loadSystem) return null;
+      const key = "img/system/IconSet.png";
+      if (this._bitmapCache.has(key)) return this._bitmapCache.get(key);
+      const bmp = ImageManager.loadSystem("IconSet");
+      this._bitmapCache.set(key, bmp);
+      if (bmp && !bmp.isReady() && bmp.addLoadListener) {
+        bmp.addLoadListener(() => {
+          if (!this._destroyed && this.contents) this.refresh();
+        });
+      }
+      return bmp;
+    }
+
+    loadFaceBitmap(faceName) {
+      if (!faceName || typeof ImageManager === "undefined" || !ImageManager.loadFace) return null;
+      const key = "img/faces/" + faceName + ".png";
+      if (this._bitmapCache.has(key)) return this._bitmapCache.get(key);
+      const bmp = ImageManager.loadFace(faceName);
+      this._bitmapCache.set(key, bmp);
+      if (bmp && !bmp.isReady() && bmp.addLoadListener) {
+        bmp.addLoadListener(() => {
+          if (!this._destroyed && this.contents) this.refresh();
+        });
+      }
+      return bmp;
+    }
+
+    drawIconNode(node, rect, opacity) {
+      const bmp = this.loadIconSetBitmap();
+      if (!bmp || !bmp.isReady()) return;
+      const idx = Math.max(0, Math.floor(Number(node.iconIndex) || 0));
+      const pw = (typeof ImageManager !== "undefined" && ImageManager.iconWidth) || 32;
+      const ph = (typeof ImageManager !== "undefined" && ImageManager.iconHeight) || 32;
+      const sx = (idx % 16) * pw;
+      const sy = Math.floor(idx / 16) * ph;
+      const prevAlpha = this.contents.paintOpacity;
+      this.contents.paintOpacity = Math.round(Math.max(0, Math.min(1, opacity)) * 255);
+      try {
+        this.contents.blt(bmp, sx, sy, pw, ph, rect.x, rect.y, rect.width, rect.height);
+      } finally {
+        this.contents.paintOpacity = prevAlpha;
+      }
+    }
+
+    drawFaceNode(node, rect, opacity) {
+      const info = MZUI.resolveFaceInfo(node);
+      if (!info || !info.faceName) return;
+      const bmp = this.loadFaceBitmap(info.faceName);
+      if (!bmp || !bmp.isReady()) return;
+      const fw = (typeof ImageManager !== "undefined" && ImageManager.faceWidth) || 144;
+      const fh = (typeof ImageManager !== "undefined" && ImageManager.faceHeight) || 144;
+      const sx = (info.faceIndex % 4) * fw;
+      const sy = Math.floor(info.faceIndex / 4) * fh;
+      const prevAlpha = this.contents.paintOpacity;
+      this.contents.paintOpacity = Math.round(Math.max(0, Math.min(1, opacity)) * 255);
+      try {
+        this.contents.blt(bmp, sx, sy, fw, fh, rect.x, rect.y, rect.width, rect.height);
+      } finally {
+        this.contents.paintOpacity = prevAlpha;
+      }
+    }
+
     drawNode(node, rect, alphaMultiplier) {
       const style = node.style || {};
       const baseOpacity = style.opacity !== undefined ? style.opacity : 1;
-      const opacity = baseOpacity * (alphaMultiplier !== undefined ? alphaMultiplier : 1);
+      let opacity = baseOpacity * (alphaMultiplier !== undefined ? alphaMultiplier : 1);
+      let drawRect = rect;
+      const isFocusedBtn =
+        this._interactive &&
+        node.type === "button" &&
+        this._buttons &&
+        this._buttons[this.index()] === node;
+      const focusFx = isFocusedBtn ? style.focusEffect || "none" : "none";
+      if (focusFx === "lift") {
+        drawRect = { x: rect.x, y: rect.y - 3, width: rect.width, height: rect.height };
+      } else if (focusFx === "scale") {
+        const dw = Math.round(rect.width * 1.04);
+        const dh = Math.round(rect.height * 1.04);
+        drawRect = {
+          x: rect.x - Math.round((dw - rect.width) / 2),
+          y: rect.y - Math.round((dh - rect.height) / 2),
+          width: dw,
+          height: dh,
+        };
+      } else if (focusFx === "pulse") {
+        const wave = 0.85 + 0.15 * Math.sin((this._refreshTick || 0) * 0.25);
+        opacity = Math.max(0.2, Math.min(1, opacity * wave));
+      }
+
       let drewNineSlice = false;
 
       if (style.borderStyle === "nine-slice" && style.nineSliceImage) {
         const nsBmp = this.loadNodeBitmap(style.nineSliceImage);
         if (nsBmp && nsBmp.isReady()) {
-          this.drawNineSlice(nsBmp, rect, style.nineSliceBorder, opacity);
+          this.drawNineSlice(nsBmp, drawRect, style.nineSliceBorder, opacity);
           drewNineSlice = true;
         }
       }
@@ -796,14 +939,24 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
         ctx.globalAlpha = opacity;
 
         if (style.backgroundColor && style.backgroundColor !== "transparent") {
-          ctx.fillStyle = style.backgroundColor;
-          this.fillRoundRect(ctx, rect.x, rect.y, rect.width, rect.height, style.borderRadius || 0);
+          ctx.fillStyle = isFocusedBtn && style.hoverColor ? style.hoverColor : style.backgroundColor;
+          this.fillRoundRect(ctx, drawRect.x, drawRect.y, drawRect.width, drawRect.height, style.borderRadius || 0);
         }
 
         if (style.borderStyle && style.borderStyle !== "none") {
-          ctx.strokeStyle = style.borderColor || "#9bb0e0";
-          ctx.lineWidth = style.borderWidth || 2;
-          this.strokeRoundRect(ctx, rect.x + 1, rect.y + 1, rect.width - 2, rect.height - 2, style.borderRadius || 0);
+          ctx.strokeStyle =
+            isFocusedBtn && focusFx !== "none"
+              ? style.selectedColor || "#818cf8"
+              : style.borderColor || "#9bb0e0";
+          ctx.lineWidth = isFocusedBtn && focusFx !== "none" ? (style.borderWidth || 2) + 1 : style.borderWidth || 2;
+          this.strokeRoundRect(
+            ctx,
+            drawRect.x + 1,
+            drawRect.y + 1,
+            drawRect.width - 2,
+            drawRect.height - 2,
+            style.borderRadius || 0
+          );
         }
         ctx.restore();
       }
@@ -811,24 +964,28 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
       if (node.type === "image" && node.imagePath) {
         const imgBmp = this.loadNodeBitmap(node.imagePath);
         if (imgBmp && imgBmp.isReady()) {
-          this.drawImageNode(imgBmp, rect, style.imageFit || "contain", opacity);
+          this.drawImageNode(imgBmp, drawRect, style.imageFit || "contain", opacity);
         }
+      } else if (node.type === "icon") {
+        this.drawIconNode(node, drawRect, opacity);
+      } else if (node.type === "face") {
+        this.drawFaceNode(node, drawRect, opacity);
       } else if (node.type === "text" || node.type === "button") {
         this.contents.fontSize = style.fontSize || 18;
         this.changeTextColor(MZUI.resolveColor(style.textColor));
         const text = MZUI.resolveText(node);
         const align = style.textAlign || (node.type === "button" ? "center" : "left");
-        const ty = rect.y + Math.floor((rect.height - this.contents.fontSize) / 2) - 4;
-        this.drawText(text, rect.x + 8, ty, Math.max(16, rect.width - 16), align);
+        const ty = drawRect.y + Math.floor((drawRect.height - this.contents.fontSize) / 2) - 4;
+        this.drawText(text, drawRect.x + 8, ty, Math.max(16, drawRect.width - 16), align);
         this.resetFontSettings();
       } else if (node.type === "gauge") {
         const g = MZUI.resolveGaugeRate(node);
-        const barY = rect.y + rect.height - 10;
-        const barW = Math.max(16, rect.width - 12);
-        this.contents.fillRect(rect.x + 6, barY, barW, 8, "#202040");
+        const barY = drawRect.y + drawRect.height - 10;
+        const barW = Math.max(16, drawRect.width - 12);
+        this.contents.fillRect(drawRect.x + 6, barY, barW, 8, "#202040");
         const fillW = Math.round(barW * Math.max(0, Math.min(1, g.rate)));
         this.contents.gradientFillRect(
-          rect.x + 6,
+          drawRect.x + 6,
           barY,
           fillW,
           8,
@@ -837,8 +994,8 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
         );
         this.contents.fontSize = Math.max(12, style.fontSize || 13);
         this.changeTextColor(MZUI.resolveColor(style.textColor));
-        this.drawText(node.text || "HP", rect.x + 6, rect.y, barW, "left");
-        this.drawText(g.text, rect.x + 6, rect.y, barW, "right");
+        this.drawText(node.text || "HP", drawRect.x + 6, drawRect.y, barW, "left");
+        this.drawText(g.text, drawRect.x + 6, drawRect.y, barW, "right");
         this.resetFontSettings();
       }
     }
@@ -897,7 +1054,9 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
       if (!this._interactive && this.isHudInputAllowed() && TouchInput.isTriggered()) {
         const hitBtn = this.hitTestButton(TouchInput.x, TouchInput.y);
         if (hitBtn) {
-          SoundManager.playOk();
+          if (!hitBtn.okSe || !MZUI.playCustomSe(hitBtn.okSe, hitBtn.seVolume, hitBtn.sePitch)) {
+            SoundManager.playOk();
+          }
           MZUI.executeAction(hitBtn.action, SceneManager._scene);
           TouchInput.clear();
           return true;
@@ -916,6 +1075,11 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
         this.refresh();
       } else if (!this._interactive && this._refreshTick % 12 === 0) {
         this.refresh();
+      } else if (this._interactive && this._refreshTick % 6 === 0) {
+        const curBtn = this.selectedButtonNode();
+        if (curBtn && curBtn.style && curBtn.style.focusEffect === "pulse") {
+          this.refresh();
+        }
       }
       this.processOverlayTouch();
     }

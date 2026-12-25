@@ -1,15 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  AlignHorizontalDistributeCenter,
   AlignHorizontalJustifyCenter,
   AlignHorizontalJustifyEnd,
   AlignHorizontalJustifyStart,
+  AlignVerticalDistributeCenter,
   AlignVerticalJustifyCenter,
   AlignVerticalJustifyEnd,
   AlignVerticalJustifyStart,
   ArrowDownToLine,
   ArrowUpToLine,
   Layers,
+  Lock,
   Magnet,
   Plus,
   RotateCcw,
@@ -35,6 +38,8 @@ const QUICK_ADD: { type: UINodeType; labelKey: TranslationKeys }[] = [
   { type: 'button', labelKey: 'nodeButton' },
   { type: 'text', labelKey: 'nodeText' },
   { type: 'image', labelKey: 'nodeImage' },
+  { type: 'icon', labelKey: 'nodeIcon' },
+  { type: 'face', labelKey: 'nodeFace' },
   { type: 'gauge', labelKey: 'nodeGauge' },
   { type: 'list', labelKey: 'nodeList' },
 ];
@@ -48,6 +53,7 @@ interface DragInteraction {
   startClientX: number;
   startClientY: number;
   startRect: { x: number; y: number; width: number; height: number };
+  multiStartRects?: Record<string, { x: number; y: number; width: number; height: number }>;
 }
 
 const RESIZE_HANDLES: { id: ResizeHandle; className: string }[] = [
@@ -68,15 +74,19 @@ export const CanvasView: React.FC = () => {
     mzData,
     activePageId,
     selectedNodeId,
+    selectedNodeIds,
     resolution,
     snapEnabled,
     setSnapEnabled,
     selectNode,
+    toggleSelectNode,
     addNode,
     updateNode,
+    updateNodesBatch,
     deleteNode,
     resetActivePageTemplate,
     reorderNodeZIndex,
+    alignSelectedNodes,
     beginHistoryBatch,
     endHistoryBatch,
   } = useStudioStore();
@@ -100,6 +110,20 @@ export const CanvasView: React.FC = () => {
 
       const sr = interaction.startRect;
       let next = { ...sr };
+
+      if (interaction.kind === 'move' && interaction.multiStartRects && Object.keys(interaction.multiStartRects).length > 1) {
+        const patches: Record<string, (n: UINode) => UINode> = {};
+        for (const [id, mRect] of Object.entries(interaction.multiStartRects)) {
+          const mNode = page.nodes.find((n) => n.id === id);
+          if (!mNode || mNode.locked) continue;
+          const moved = { x: mRect.x + dx, y: mRect.y + dy, width: mRect.width, height: mRect.height };
+          const layoutPatch = rectToLayoutPatch(mNode.layout, moved, resolution);
+          patches[id] = (n) => ({ ...n, layout: { ...n.layout, ...layoutPatch } });
+        }
+        setGuides([]);
+        updateNodesBatch(patches);
+        return;
+      }
 
       if (interaction.kind === 'move') {
         next.x = sr.x + dx;
@@ -158,7 +182,7 @@ export const CanvasView: React.FC = () => {
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
       const target = page.nodes.find((n) => n.id === selectedNodeId);
-      if (!target) return;
+      if (!target || target.locked) return;
 
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
@@ -228,7 +252,9 @@ export const CanvasView: React.FC = () => {
   };
 
   const renderNode = (node: UINode, isRoot: boolean): React.ReactNode => {
-    const isSelected = node.id === selectedNodeId;
+    if (node.editorHidden) return null;
+    const isSelected = node.id === selectedNodeId || selectedNodeIds.includes(node.id);
+    const isPrimarySelected = node.id === selectedNodeId;
     const isOob = isRoot && oobIds.has(node.id);
     const isOverlap = isRoot && !isOob && overlapIds.has(node.id);
     const children = page.nodes
@@ -330,8 +356,26 @@ export const CanvasView: React.FC = () => {
         key={node.id}
         onPointerDown={(e) => {
           e.stopPropagation();
-          selectNode(node.id);
+          if (e.shiftKey) {
+            toggleSelectNode(node.id);
+            return;
+          }
+          const alreadyInMulti = selectedNodeIds.length > 1 && selectedNodeIds.includes(node.id);
+          if (!alreadyInMulti) {
+            selectNode(node.id);
+          }
+          if (node.locked) return;
           if (isRoot && rect && e.button === 0) {
+            const multiIds = alreadyInMulti ? selectedNodeIds : [node.id];
+            const multiStartRects: Record<string, { x: number; y: number; width: number; height: number }> = {};
+            if (multiIds.length > 1) {
+              for (const mid of multiIds) {
+                const mNode = page.nodes.find((n) => n.id === mid);
+                if (mNode && mNode.parentId === null && !mNode.locked) {
+                  multiStartRects[mid] = computeNodeRect(mNode, resolution);
+                }
+              }
+            }
             beginHistoryBatch();
             setInteraction({
               kind: 'move',
@@ -339,12 +383,13 @@ export const CanvasView: React.FC = () => {
               startClientX: e.clientX,
               startClientY: e.clientY,
               startRect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+              multiStartRects: Object.keys(multiStartRects).length > 1 ? multiStartRects : undefined,
             });
           }
         }}
         style={boxStyle}
-        className={`select-none transition-shadow ${isRoot ? 'cursor-move' : 'cursor-pointer'} ${
-          isSelected && isRoot ? 'overflow-visible' : 'overflow-hidden'
+        className={`select-none transition-shadow ${node.locked ? 'cursor-not-allowed' : isRoot ? 'cursor-move' : 'cursor-pointer'} ${
+          isPrimarySelected && isRoot ? 'overflow-visible' : 'overflow-hidden'
         }`}
       >
         {node.type === 'text' && (
@@ -431,36 +476,91 @@ export const CanvasView: React.FC = () => {
             </div>
           ))}
 
+        {node.type === 'icon' && (() => {
+          const iconIdx = Math.max(0, Math.floor(node.iconIndex ?? 0));
+          const col = iconIdx % 16;
+          const row = Math.floor(iconIdx / 16);
+          const iconSetUrl = resolveImageAssetUrl('img/system/IconSet.png', mzData.imageAssets, null);
+          const iw = rect ? rect.width : node.layout.width || 32;
+          const ih = rect ? rect.height : node.layout.height || 32;
+          return iconSetUrl ? (
+            <div
+              className="w-full h-full pointer-events-none"
+              style={{
+                backgroundImage: `url("${iconSetUrl}")`,
+                backgroundSize: `${iw * 16}px auto`,
+                backgroundPosition: `-${col * iw}px -${row * ih}px`,
+                backgroundRepeat: 'no-repeat',
+                imageRendering: 'pixelated',
+              }}
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center rounded bg-amber-500/15 border border-amber-400/40 text-[10px] font-mono text-amber-200 pointer-events-none">
+              #{iconIdx}
+            </div>
+          );
+        })()}
+
+        {node.type === 'face' && (() => {
+          const partyIdx = (node.dataBinding.partyIndex ?? 1) - 1;
+          const actor = mzData.actors[partyIdx] ?? mzData.actors[0];
+          const fName = node.faceSource === 'static' ? node.faceName || 'Actor1' : actor?.faceName || node.faceName || 'Actor1';
+          const fIdx = Math.max(0, Math.min(7, node.faceSource === 'static' ? node.faceIndex ?? 0 : actor?.faceIndex ?? node.faceIndex ?? 0));
+          const faceUrl = resolveImageAssetUrl(`img/faces/${fName}.png`, mzData.imageAssets, null);
+          const col = fIdx % 4;
+          const row = Math.floor(fIdx / 4);
+          return faceUrl ? (
+            <div
+              className="w-full h-full pointer-events-none"
+              style={{
+                backgroundImage: `url("${faceUrl}")`,
+                backgroundSize: '400% 200%',
+                backgroundPosition: `${(col / 3) * 100}% ${row * 100}%`,
+                backgroundRepeat: 'no-repeat',
+              }}
+            />
+          ) : (
+            <div className="w-full h-full flex flex-col items-center justify-center text-center px-1 bg-teal-500/10 border border-dashed border-teal-400/50 rounded text-[10px] text-teal-200 pointer-events-none">
+              <span className="font-semibold truncate max-w-full">
+                {node.faceSource === 'static' ? fName : actor?.name || `Party #${partyIdx + 1}`}
+              </span>
+              <span className="text-[9px] text-teal-300/70">Face [{fIdx}]</span>
+            </div>
+          );
+        })()}
+
         {(node.type === 'window' || node.type === 'container') && children.length === 0 && (
           <div className="text-[11px] text-slate-400/70 pointer-events-none">{node.name}</div>
         )}
 
         {children.map((child) => renderNode(child, false))}
 
-        {/* 8-Way Resize Handles for selected root node */}
-        {isSelected && isRoot && rect && (
+        {/* 8-Way Resize Handles for primary selected unlocked root node */}
+        {isPrimarySelected && isRoot && rect && (
           <>
-            <div className="absolute -top-5 left-0 px-1.5 py-0.5 rounded bg-indigo-600 text-[10px] font-mono text-white whitespace-nowrap pointer-events-none shadow">
+            <div className="absolute -top-5 left-0 px-1.5 py-0.5 rounded bg-indigo-600 text-[10px] font-mono text-white whitespace-nowrap pointer-events-none shadow flex items-center gap-1">
+              {node.locked && <Lock className="w-2.5 h-2.5 text-amber-300" />}
               {rect.x},{rect.y} · {rect.width}×{rect.height}
             </div>
-            {RESIZE_HANDLES.map((h) => (
-              <div
-                key={h.id}
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  beginHistoryBatch();
-                  setInteraction({
-                    kind: 'resize',
-                    handle: h.id,
-                    nodeId: node.id,
-                    startClientX: e.clientX,
-                    startClientY: e.clientY,
-                    startRect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
-                  });
-                }}
-                className={`absolute w-3 h-3 rounded-full bg-white border-2 border-indigo-600 shadow z-50 ${h.className}`}
-              />
-            ))}
+            {!node.locked &&
+              RESIZE_HANDLES.map((h) => (
+                <div
+                  key={h.id}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    beginHistoryBatch();
+                    setInteraction({
+                      kind: 'resize',
+                      handle: h.id,
+                      nodeId: node.id,
+                      startClientX: e.clientX,
+                      startClientY: e.clientY,
+                      startRect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+                    });
+                  }}
+                  className={`absolute w-3 h-3 rounded-full bg-white border-2 border-indigo-600 shadow z-50 ${h.className}`}
+                />
+              ))}
           </>
         )}
       </div>
@@ -527,6 +627,11 @@ export const CanvasView: React.FC = () => {
 
         {selectedNode && selectedNode.parentId === null && (
           <div className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-studio-surface/90 border border-studio-border">
+            {selectedNodeIds.length > 1 && (
+              <span className="text-[10px] px-1.5 py-0.5 mr-1 rounded bg-indigo-500/20 text-indigo-300 font-medium">
+                {t('multiSelectedBadge', { count: selectedNodeIds.length })}
+              </span>
+            )}
             {(
               [
                 { mode: 'left', key: 'canvasAlignLeft', Icon: AlignHorizontalJustifyStart },
@@ -542,14 +647,39 @@ export const CanvasView: React.FC = () => {
                 type="button"
                 title={t(key)}
                 onClick={() => {
-                  const patch = alignNodeToCanvas(selectedNode, resolution, mode as CanvasAlignMode);
-                  updateNode(selectedNode.id, (n) => ({ ...n, layout: { ...n.layout, ...patch } }));
+                  if (selectedNodeIds.length > 1) {
+                    alignSelectedNodes(mode);
+                  } else if (!selectedNode.locked) {
+                    const patch = alignNodeToCanvas(selectedNode, resolution, mode as CanvasAlignMode);
+                    updateNode(selectedNode.id, (n) => ({ ...n, layout: { ...n.layout, ...patch } }));
+                  }
                 }}
                 className="p-1 rounded hover:bg-indigo-600/30 text-slate-300 hover:text-white transition"
               >
                 <Icon className="w-3.5 h-3.5" />
               </button>
             ))}
+            {selectedNodeIds.length >= 3 && (
+              <>
+                <span className="w-px h-3.5 bg-studio-border mx-0.5" />
+                <button
+                  type="button"
+                  title={t('canvasDistributeH')}
+                  onClick={() => alignSelectedNodes('distribute-h')}
+                  className="p-1 rounded hover:bg-indigo-600/30 text-cyan-300 hover:text-white transition"
+                >
+                  <AlignHorizontalDistributeCenter className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  title={t('canvasDistributeV')}
+                  onClick={() => alignSelectedNodes('distribute-v')}
+                  className="p-1 rounded hover:bg-indigo-600/30 text-cyan-300 hover:text-white transition"
+                >
+                  <AlignVerticalDistributeCenter className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
             <span className="w-px h-3.5 bg-studio-border mx-0.5" />
             <button
               type="button"

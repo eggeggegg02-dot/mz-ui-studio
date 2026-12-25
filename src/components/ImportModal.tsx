@@ -61,6 +61,24 @@ async function scanImageFolder(
   return count;
 }
 
+async function scanSeFolder(rootDir: FSDirHandle, maxCount = 200): Promise<string[]> {
+  const names: string[] = [];
+  try {
+    const audioDir = await rootDir.getDirectoryHandle('audio');
+    const seDir = await audioDir.getDirectoryHandle('se');
+    if (!seDir.values) return names;
+    for await (const entry of seDir.values()) {
+      if (names.length >= maxCount) break;
+      if (entry.kind === 'file' && /\.(ogg|m4a|wav)$/i.test(entry.name)) {
+        names.push(entry.name.replace(/\.(ogg|m4a|wav)$/i, ''));
+      }
+    }
+  } catch {
+    // audio/se optional
+  }
+  return Array.from(new Set(names)).sort();
+}
+
 async function tryReadFile(dir: FSDirHandle, segments: string[]): Promise<File | null> {
   try {
     let cur = dir;
@@ -175,13 +193,19 @@ export const ImportModal: React.FC = () => {
         }
       }
 
-      // Scan img/pictures and img/system for image nodes & 9-slice frame preview
+      // Scan img/pictures, img/system (incl. IconSet.png), img/faces, and audio/se
       const scannedImages: Record<string, string> = {};
       const picCount = await scanImageFolder(rootDir, ['img', 'pictures'], scannedImages, 120);
       const sysImgCount = await scanImageFolder(rootDir, ['img', 'system'], scannedImages, 60);
-      if (picCount + sysImgCount > 0) {
+      const faceImgCount = await scanImageFolder(rootDir, ['img', 'faces'], scannedImages, 60);
+      if (picCount + sysImgCount + faceImgCount > 0) {
         bundle.imageAssets = scannedImages;
-        loadedFileList.push(`img/pictures & img/system (${picCount + sysImgCount} PNG)`);
+        loadedFileList.push(`img/* (${picCount + sysImgCount + faceImgCount} PNG)`);
+      }
+      const seNames = await scanSeFolder(rootDir, 200);
+      if (seNames.length > 0) {
+        bundle.seList = seNames;
+        loadedFileList.push(`audio/se (${seNames.length} SE)`);
       }
 
       if (!bundle.systemJson && !bundle.commonEventsJson && !bundle.customUIJson && !bundle.runtimePluginJs) {
@@ -234,6 +258,7 @@ export const ImportModal: React.FC = () => {
 
       const titleImageMap = new Map<string, File>();
       const scannedImages: Record<string, string> = {};
+      const scannedSe: string[] = [];
       let scannedImageCount = 0;
 
       for (const file of fileArr) {
@@ -274,12 +299,19 @@ export const ImportModal: React.FC = () => {
           loadedFileList.push(file.name);
         } else if (rel.includes('img/titles1/') && lower.endsWith('.png')) {
           titleImageMap.set(lower.replace(/\.png$/, ''), file);
-        } else if ((rel.includes('img/pictures/') || rel.includes('img/system/')) && /\.(png|webp|jpg|jpeg)$/i.test(lower)) {
-          if (scannedImageCount < 180) {
+        } else if (
+          (rel.includes('img/pictures/') || rel.includes('img/system/') || rel.includes('img/faces/')) &&
+          /\.(png|webp|jpg|jpeg)$/i.test(lower)
+        ) {
+          if (scannedImageCount < 240) {
             const idx = rel.indexOf('img/');
             const canonical = idx >= 0 ? relRaw.slice(idx) : `img/pictures/${file.name}`;
             scannedImages[canonical] = URL.createObjectURL(file);
             scannedImageCount += 1;
+          }
+        } else if (rel.includes('audio/se/') && /\.(ogg|m4a|wav)$/i.test(lower)) {
+          if (scannedSe.length < 200) {
+            scannedSe.push(file.name.replace(/\.(ogg|m4a|wav)$/i, ''));
           }
         }
       }
@@ -287,6 +319,10 @@ export const ImportModal: React.FC = () => {
       if (scannedImageCount > 0) {
         bundle.imageAssets = scannedImages;
         loadedFileList.push(`img/* (${scannedImageCount} PNG)`);
+      }
+      if (scannedSe.length > 0) {
+        bundle.seList = Array.from(new Set(scannedSe)).sort();
+        loadedFileList.push(`audio/se (${bundle.seList.length} SE)`);
       }
 
       if (bundle.systemJson) {

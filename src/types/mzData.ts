@@ -71,6 +71,8 @@ export interface ImportedMZProjectData {
   titleBgDataUrl: string | null;
   /** Map of canonical MZ image paths (e.g. 'img/pictures/hero.png') to browser preview URLs (data: or blob:) */
   imageAssets: Record<string, string>;
+  /** Basenames of sound effects discovered in audio/se/ (without extension) */
+  seList: string[];
   /** Extracted UI project if an existing MZ_CustomUI_Runtime.js or .mzui.json was found */
   extractedUIProject: MZUIProject | null;
   /** Preserved raw text snapshots for lossless Surgical Patch in Milestone 4 */

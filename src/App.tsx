@@ -18,6 +18,8 @@ export const App: React.FC = () => {
   const redo = useStudioStore((s) => s.redo);
   const selectedNodeId = useStudioStore((s) => s.selectedNodeId);
   const duplicateNode = useStudioStore((s) => s.duplicateNode);
+  const copySelectedNodes = useStudioStore((s) => s.copySelectedNodes);
+  const pasteClipboardNodes = useStudioStore((s) => s.pasteClipboardNodes);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -36,11 +38,17 @@ export const App: React.FC = () => {
       } else if (key === 'd' && selectedNodeId) {
         e.preventDefault();
         duplicateNode(selectedNodeId);
+      } else if (key === 'c') {
+        e.preventDefault();
+        copySelectedNodes();
+      } else if (key === 'v') {
+        e.preventDefault();
+        pasteClipboardNodes();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [simulatorOpen, undo, redo, selectedNodeId, duplicateNode]);
+  }, [simulatorOpen, undo, redo, selectedNodeId, duplicateNode, copySelectedNodes, pasteClipboardNodes]);
 
   return (
     <div className="h-screen w-screen flex flex-col bg-studio-bg text-slate-100 overflow-hidden">

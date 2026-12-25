@@ -4,13 +4,18 @@ import {
   Box,
   Copy,
   Eye,
+  EyeOff,
   Image as ImageIcon,
   List,
+  Lock,
   MousePointerClick,
   Plus,
+  Sparkles,
   Square,
   Trash2,
   Type,
+  Unlock,
+  UserCircle2,
 } from 'lucide-react';
 import { type TranslationKeys } from '../../i18n';
 import { useI18n } from '../../i18n/useI18n';
@@ -23,6 +28,8 @@ const TYPE_ICON: Record<UINodeType, React.ReactNode> = {
   button: <MousePointerClick className="w-3.5 h-3.5 text-amber-400" />,
   text: <Type className="w-3.5 h-3.5 text-sky-400" />,
   image: <ImageIcon className="w-3.5 h-3.5 text-pink-400" />,
+  icon: <Sparkles className="w-3.5 h-3.5 text-yellow-300" />,
+  face: <UserCircle2 className="w-3.5 h-3.5 text-teal-300" />,
   gauge: <Activity className="w-3.5 h-3.5 text-emerald-400" />,
   list: <List className="w-3.5 h-3.5 text-violet-400" />,
 };
@@ -35,6 +42,8 @@ const QUICK_ADD_TYPES: { type: UINodeType; labelKey: TranslationKeys }[] = [
   { type: 'gauge', labelKey: 'nodeGauge' },
   { type: 'list', labelKey: 'nodeList' },
   { type: 'image', labelKey: 'nodeImage' },
+  { type: 'icon', labelKey: 'nodeIcon' },
+  { type: 'face', labelKey: 'nodeFace' },
 ];
 
 function summarizeAction(node: UINode): string | null {
@@ -58,7 +67,19 @@ function summarizeAction(node: UINode): string | null {
 
 export const TreeView: React.FC = () => {
   const { t } = useI18n();
-  const { project, activePageId, selectedNodeId, selectNode, addNode, deleteNode, duplicateNode } = useStudioStore();
+  const {
+    project,
+    activePageId,
+    selectedNodeId,
+    selectedNodeIds,
+    selectNode,
+    toggleSelectNode,
+    addNode,
+    deleteNode,
+    duplicateNode,
+    toggleNodeLock,
+    toggleNodeEditorHidden,
+  } = useStudioStore();
   const page = project.pages.find((p) => p.id === activePageId);
   if (!page) return null;
 
@@ -71,23 +92,28 @@ export const TreeView: React.FC = () => {
       .sort((a, b) => a.zIndex - b.zIndex);
 
     return children.map((node) => {
-      const isSelected = node.id === selectedNodeId;
+      const isSelected = node.id === selectedNodeId || selectedNodeIds.includes(node.id);
       const actionTag = summarizeAction(node);
       return (
         <React.Fragment key={node.id}>
           <div
-            onClick={() => selectNode(node.id)}
+            onClick={(e) => {
+              if (e.shiftKey) toggleSelectNode(node.id);
+              else selectNode(node.id);
+            }}
             style={{ paddingLeft: `${12 + depth * 22}px` }}
             className={`group flex items-center justify-between pr-3 py-2 border-b border-studio-border/50 cursor-pointer text-xs transition ${
               isSelected
                 ? 'bg-indigo-600/20 text-white'
                 : 'hover:bg-studio-surface/70 text-slate-300'
-            }`}
+            } ${node.editorHidden ? 'opacity-50' : ''}`}
           >
             <div className="flex items-center gap-2 min-w-0">
               {depth > 0 && <span className="text-slate-600 font-mono">└</span>}
               {TYPE_ICON[node.type]}
-              <span className="font-medium truncate">{node.name}</span>
+              <span className={`font-medium truncate ${node.editorHidden ? 'line-through' : ''}`}>
+                {node.name}
+              </span>
               <span className="text-[10px] font-mono text-slate-500">z:{node.zIndex}</span>
               {node.visibleCondition.type !== 'always' && (
                 <span className="flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300">
@@ -104,14 +130,44 @@ export const TreeView: React.FC = () => {
               )}
             </div>
 
-            <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleNodeLock(node.id);
+                }}
+                className={`p-1 rounded transition ${
+                  node.locked
+                    ? 'text-amber-300 bg-amber-500/15'
+                    : 'opacity-0 group-hover:opacity-100 hover:bg-slate-700 text-slate-400 hover:text-slate-100'
+                }`}
+                title={node.locked ? t('unlockNodeTitle') : t('lockNodeTitle')}
+              >
+                {node.locked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleNodeEditorHidden(node.id);
+                }}
+                className={`p-1 rounded transition ${
+                  node.editorHidden
+                    ? 'text-rose-300 bg-rose-500/15'
+                    : 'opacity-0 group-hover:opacity-100 hover:bg-slate-700 text-slate-400 hover:text-slate-100'
+                }`}
+                title={node.editorHidden ? t('showNodeTitle') : t('hideNodeTitle')}
+              >
+                {node.editorHidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              </button>
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   duplicateNode(node.id);
                 }}
-                className="p-1 rounded hover:bg-slate-700 text-slate-400 hover:text-slate-100"
+                className="p-1 rounded opacity-0 group-hover:opacity-100 hover:bg-slate-700 text-slate-400 hover:text-slate-100 transition"
                 title={t('duplicateNodeTitle')}
               >
                 <Copy className="w-3.5 h-3.5" />
@@ -120,9 +176,10 @@ export const TreeView: React.FC = () => {
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  deleteNode(node.id);
+                  if (!node.locked) deleteNode(node.id);
                 }}
-                className="p-1 rounded hover:bg-rose-500/20 text-slate-400 hover:text-rose-300"
+                disabled={Boolean(node.locked)}
+                className="p-1 rounded opacity-0 group-hover:opacity-100 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 disabled:opacity-30 transition"
                 title={t('deleteNodeTitle')}
               >
                 <Trash2 className="w-3.5 h-3.5" />

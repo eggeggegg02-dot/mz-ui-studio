@@ -1,6 +1,6 @@
-import React, { useRef } from 'react';
-import { Image as ImageIcon, Trash2, Upload } from 'lucide-react';
-import { normalizeMzImagePath } from '../core/imageAssets';
+import React, { useRef, useState } from 'react';
+import { Image as ImageIcon, Sparkles, Trash2, Upload, UserCircle2, Volume2 } from 'lucide-react';
+import { normalizeMzImagePath, resolveImageAssetUrl } from '../core/imageAssets';
 import { MZ_SYSTEM_COLORS } from '../core/mzColors';
 import type { TranslationKeys } from '../i18n';
 import { useI18n } from '../i18n/useI18n';
@@ -10,6 +10,7 @@ import type {
   AnchorPreset,
   BorderStyle,
   EntranceAnimationType,
+  FocusEffectType,
   CompareOperator,
   DataBindingSource,
   FlexDirection,
@@ -112,6 +113,8 @@ export const InspectorPanel: React.FC = () => {
   const { t } = useI18n();
   const imageUploadRef = useRef<HTMLInputElement>(null);
   const nineSliceUploadRef = useRef<HTMLInputElement>(null);
+  const [iconPickerOpen, setIconPickerOpen] = useState(false);
+  const [iconPickerPage, setIconPickerPage] = useState(0);
   const availableImages = Object.keys(mzData.imageAssets || {}).sort();
   const page = project.pages.find((p) => p.id === activePageId);
   const node = page?.nodes.find((n) => n.id === selectedNodeId);
@@ -647,6 +650,238 @@ export const InspectorPanel: React.FC = () => {
               />
             </label>
           </div>
+
+          {node.type === 'button' && (
+            <div className="p-2 rounded bg-indigo-500/10 border border-indigo-500/30 space-y-2">
+              <label className="block">
+                <span className="text-[11px] font-medium text-indigo-300">{t('focusEffectLabel')}</span>
+                <select
+                  value={node.style.focusEffect ?? 'none'}
+                  onChange={(e) =>
+                    updateNode(node.id, (n) => ({
+                      ...n,
+                      style: { ...n.style, focusEffect: e.target.value as FocusEffectType },
+                    }))
+                  }
+                  className="mt-0.5 w-full bg-studio-bg border border-studio-border rounded px-2 py-1 text-slate-100"
+                >
+                  <option value="none">{t('focusNone')}</option>
+                  <option value="pulse">{t('focusPulse')}</option>
+                  <option value="lift">{t('focusLift')}</option>
+                  <option value="scale">{t('focusScale')}</option>
+                </select>
+              </label>
+
+              <div className="pt-1 border-t border-indigo-500/20 space-y-1.5">
+                <span className="text-[11px] font-medium text-indigo-300 flex items-center gap-1">
+                  <Volume2 className="w-3.5 h-3.5" />
+                  {t('customSeTitle')}
+                </span>
+                <datalist id="mzui-se-list">
+                  {mzData.seList.map((se) => (
+                    <option key={se} value={se} />
+                  ))}
+                </datalist>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <label className="block">
+                    <span className="text-[10px] text-slate-400">{t('okSeLabel')}</span>
+                    <input
+                      type="text"
+                      list="mzui-se-list"
+                      value={node.okSe ?? ''}
+                      placeholder={t('seDefaultPlaceholder')}
+                      onChange={(e) =>
+                        updateNode(node.id, (n) => ({ ...n, okSe: e.target.value || undefined }))
+                      }
+                      className="mt-0.5 w-full bg-studio-bg border border-studio-border rounded px-1.5 py-1 text-slate-100 font-mono text-[11px]"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-[10px] text-slate-400">{t('cursorSeLabel')}</span>
+                    <input
+                      type="text"
+                      list="mzui-se-list"
+                      value={node.cursorSe ?? ''}
+                      placeholder={t('seDefaultPlaceholder')}
+                      onChange={(e) =>
+                        updateNode(node.id, (n) => ({ ...n, cursorSe: e.target.value || undefined }))
+                      }
+                      className="mt-0.5 w-full bg-studio-bg border border-studio-border rounded px-1.5 py-1 text-slate-100 font-mono text-[11px]"
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {node.type === 'icon' && (() => {
+            const iconSetUrl = resolveImageAssetUrl('img/system/IconSet.png', mzData.imageAssets, null);
+            const pageStart = iconPickerPage * 64;
+            return (
+              <div className="p-2 rounded bg-amber-500/10 border border-amber-500/30 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-amber-300 flex items-center gap-1">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    {t('iconIndexLabel')}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIconPickerOpen((o) => !o)}
+                    className="px-1.5 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-[10px] text-amber-200 border border-amber-500/30"
+                  >
+                    {t('iconPickerToggle')}
+                  </button>
+                </div>
+                <input
+                  type="number"
+                  min={0}
+                  max={2048}
+                  value={node.iconIndex ?? 0}
+                  onChange={(e) =>
+                    updateNode(node.id, (n) => ({
+                      ...n,
+                      iconIndex: Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                    }))
+                  }
+                  className="w-full bg-studio-bg border border-studio-border rounded px-2 py-1 text-slate-100 font-mono text-[11px]"
+                />
+                {iconPickerOpen && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[10px] text-slate-400">
+                      <span>#{pageStart} – #{pageStart + 63}</span>
+                      <div className="flex gap-1">
+                        {[0, 1, 2, 3, 4].map((pg) => (
+                          <button
+                            key={pg}
+                            type="button"
+                            onClick={() => setIconPickerPage(pg)}
+                            className={`px-1.5 py-0.5 rounded ${
+                              iconPickerPage === pg
+                                ? 'bg-amber-500 text-slate-950 font-bold'
+                                : 'bg-studio-bg text-slate-300 hover:bg-slate-700'
+                            }`}
+                          >
+                            {pg + 1}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-8 gap-1 p-1.5 rounded bg-studio-bg border border-studio-border max-h-44 overflow-y-auto">
+                      {Array.from({ length: 64 }, (_, i) => {
+                        const idx = pageStart + i;
+                        const col = idx % 16;
+                        const row = Math.floor(idx / 16);
+                        const active = (node.iconIndex ?? 0) === idx;
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            title={`Icon #${idx}`}
+                            onClick={() => updateNode(node.id, (n) => ({ ...n, iconIndex: idx }))}
+                            className={`w-6 h-6 rounded-sm flex items-center justify-center text-[9px] font-mono border transition ${
+                              active
+                                ? 'border-amber-300 ring-1 ring-amber-400 bg-amber-500/20'
+                                : 'border-slate-700 hover:border-slate-500 bg-slate-900/60 text-slate-400'
+                            }`}
+                            style={
+                              iconSetUrl
+                                ? {
+                                    backgroundImage: `url("${iconSetUrl}")`,
+                                    backgroundSize: `${24 * 16}px auto`,
+                                    backgroundPosition: `-${col * 24}px -${row * 24}px`,
+                                    backgroundRepeat: 'no-repeat',
+                                    imageRendering: 'pixelated',
+                                  }
+                                : undefined
+                            }
+                          >
+                            {!iconSetUrl && idx}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {!iconSetUrl && (
+                      <p className="text-[10px] text-slate-400">{t('iconPickerHint')}</p>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {node.type === 'face' && (
+            <div className="p-2 rounded bg-teal-500/10 border border-teal-500/30 space-y-2">
+              <span className="text-[11px] font-medium text-teal-300 flex items-center gap-1">
+                <UserCircle2 className="w-3.5 h-3.5" />
+                {t('faceSourceLabel')}
+              </span>
+              <select
+                value={node.faceSource ?? 'party'}
+                onChange={(e) =>
+                  updateNode(node.id, (n) => ({
+                    ...n,
+                    faceSource: e.target.value as 'party' | 'static',
+                  }))
+                }
+                className="w-full bg-studio-bg border border-studio-border rounded px-2 py-1 text-slate-100"
+              >
+                <option value="party">{t('faceSourceParty')}</option>
+                <option value="static">{t('faceSourceStatic')}</option>
+              </select>
+
+              {(node.faceSource ?? 'party') === 'party' ? (
+                <label className="block">
+                  <span className="text-[10px] text-slate-400">{t('partyIndexLabel')}</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={4}
+                    value={node.dataBinding.partyIndex ?? 1}
+                    onChange={(e) =>
+                      updateNode(node.id, (n) => ({
+                        ...n,
+                        dataBinding: {
+                          ...n.dataBinding,
+                          partyIndex: Math.max(1, Math.min(4, Number(e.target.value) || 1)),
+                        },
+                      }))
+                    }
+                    className="mt-0.5 w-full bg-studio-bg border border-studio-border rounded px-2 py-1 text-slate-100"
+                  />
+                </label>
+              ) : (
+                <div className="grid grid-cols-3 gap-1.5">
+                  <label className="col-span-2 block">
+                    <span className="text-[10px] text-slate-400">{t('faceNameLabel')}</span>
+                    <input
+                      type="text"
+                      value={node.faceName ?? 'Actor1'}
+                      onChange={(e) =>
+                        updateNode(node.id, (n) => ({ ...n, faceName: e.target.value }))
+                      }
+                      className="mt-0.5 w-full bg-studio-bg border border-studio-border rounded px-1.5 py-1 text-slate-100 font-mono text-[11px]"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-[10px] text-slate-400">{t('faceIndexLabel')}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={7}
+                      value={node.faceIndex ?? 0}
+                      onChange={(e) =>
+                        updateNode(node.id, (n) => ({
+                          ...n,
+                          faceIndex: Math.max(0, Math.min(7, Number(e.target.value) || 0)),
+                        }))
+                      }
+                      className="mt-0.5 w-full bg-studio-bg border border-studio-border rounded px-1.5 py-1 text-slate-100"
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
+          )}
 
           {node.type === 'image' && (
             <div className="p-2 rounded bg-emerald-500/10 border border-emerald-500/30 space-y-2">
