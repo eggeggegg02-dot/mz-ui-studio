@@ -409,8 +409,27 @@ export const CanvasView: React.FC = () => {
         )}
 
         {node.type === 'button' && (
-          <div className="w-full h-full flex items-center justify-center font-medium pointer-events-none">
-            {resolvePreviewText(node)}
+          <div className="relative w-full h-full flex items-center justify-center font-medium pointer-events-none">
+            {nodeImageUrl && (
+              <img
+                src={nodeImageUrl}
+                alt={node.name}
+                draggable={false}
+                className="w-full h-full pointer-events-none select-none"
+                style={{ objectFit: node.style.imageFit ?? 'contain' }}
+              />
+            )}
+            {(!nodeImageUrl || node.showButtonText) && (
+              <span
+                className={
+                  nodeImageUrl
+                    ? 'absolute inset-0 flex items-center justify-center px-1 text-center drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]'
+                    : ''
+                }
+              >
+                {resolvePreviewText(node)}
+              </span>
+            )}
           </div>
         )}
 

@@ -409,11 +409,36 @@ export const SimulatorModal: React.FC = () => {
             {resolveSimText(node)}
           </div>
         )}
-        {node.type === 'button' && (
-          <div className="w-full h-full flex items-center justify-center font-medium">
-            {isFocused ? `▶ ${resolveSimText(node)}` : resolveSimText(node)}
-          </div>
-        )}
+        {node.type === 'button' && (() => {
+          const btnImgUrl = resolveImageAssetUrl(
+            isFocused ? node.hoverImagePath || node.imagePath : node.imagePath,
+            mzData.imageAssets,
+            mzData.windowSkinDataUrl
+          );
+          if (btnImgUrl) {
+            return (
+              <div className="relative w-full h-full flex items-center justify-center font-medium">
+                <img
+                  src={btnImgUrl}
+                  alt={node.name}
+                  draggable={false}
+                  className="absolute inset-0 w-full h-full pointer-events-none select-none"
+                  style={{ objectFit: node.style.imageFit ?? 'contain' }}
+                />
+                {node.showButtonText && (
+                  <span className="relative z-10 drop-shadow">
+                    {isFocused ? `▶ ${resolveSimText(node)}` : resolveSimText(node)}
+                  </span>
+                )}
+              </div>
+            );
+          }
+          return (
+            <div className="w-full h-full flex items-center justify-center font-medium">
+              {isFocused ? `▶ ${resolveSimText(node)}` : resolveSimText(node)}
+            </div>
+          );
+        })()}
         {node.type === 'gauge' && (
           <div className="w-full h-full flex flex-col justify-center gap-0.5">
             <div className="flex justify-between text-[11px] font-bold leading-none">

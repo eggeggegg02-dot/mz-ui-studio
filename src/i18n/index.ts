@@ -371,6 +371,15 @@ const zhTW = {
   hideNodeTitle: '於畫布暫時隱藏（不影響實機）',
   showNodeTitle: '於畫布恢復顯示',
   copyPasteHint: 'Shift+點選可多選 · Ctrl+C/V 跨頁複製貼上',
+
+  // v0.6.0 Picture Buttons & UI_Tutorial_Core integration
+  picBtnTitle: '圖片按鈕（選填／純圖按鈕）',
+  picBtnNormalPlaceholder: '通常態圖片（例：img/pictures/btn_start.png）',
+  picBtnHoverPlaceholder: '選中／懸停圖（選填）',
+  picBtnDisabledPlaceholder: '停用圖（如無存檔繼續遊戲，選填）',
+  picBtnShowText: '在按鈕圖片上方疊加文字',
+  optDisableNativeMenu: '鎖定原版右鍵／ESC 選單與 ☰ 按鈕',
+  optHideMapTilemap: '隱藏底層地圖圖塊（純圖片防閃爍）',
 };
 
 export type TranslationKeys = keyof typeof zhTW;
@@ -708,6 +717,15 @@ const ja: Record<TranslationKeys, string> = {
   hideNodeTitle: '編集キャンバス上で一時非表示',
   showNodeTitle: '編集キャンバス上で再表示',
   copyPasteHint: 'Shift+クリックで複数選択 · Ctrl+C/V でページ間コピペ',
+
+  // v0.6.0 Picture Buttons & UI_Tutorial_Core integration
+  picBtnTitle: '画像ボタン（任意／画像のみ可）',
+  picBtnNormalPlaceholder: '通常画像（例：img/pictures/btn_start.png）',
+  picBtnHoverPlaceholder: '選択／ホバー画像（任意）',
+  picBtnDisabledPlaceholder: '無効時画像（セーブ無しコンティニュー等）',
+  picBtnShowText: 'ボタン画像の上にテキストを重ねる',
+  optDisableNativeMenu: '標準右クリック／ESC メニューと ☰ ボタンを無効化',
+  optHideMapTilemap: '下層マップタイルを非表示（画像 UI ちらつき防止）',
 };
 
 const en: Record<TranslationKeys, string> = {
@@ -1043,6 +1061,15 @@ const en: Record<TranslationKeys, string> = {
   hideNodeTitle: 'Hide on editor canvas (runtime unaffected)',
   showNodeTitle: 'Show on editor canvas',
   copyPasteHint: 'Shift+Click multi-select · Ctrl+C/V copy & paste across pages',
+
+  // v0.6.0 Picture Buttons & UI_Tutorial_Core integration
+  picBtnTitle: 'Picture Button (Optional)',
+  picBtnNormalPlaceholder: 'Normal image (e.g. img/pictures/btn_start.png)',
+  picBtnHoverPlaceholder: 'Hover / Focused image (optional)',
+  picBtnDisabledPlaceholder: 'Disabled image (e.g. Continue w/ no save)',
+  picBtnShowText: 'Overlay text label on picture button',
+  optDisableNativeMenu: 'Lock Native Right-Click/ESC Menu & ☰ Button',
+  optHideMapTilemap: 'Hide Map Tilemap (Anti-Flicker for Picture UI)',
 };
 
 export const DICTIONARIES: Record<StudioLocale, Record<TranslationKeys, string>> = {

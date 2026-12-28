@@ -711,6 +711,74 @@ export const InspectorPanel: React.FC = () => {
                   </label>
                 </div>
               </div>
+
+              <div className="pt-1.5 border-t border-indigo-500/20 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-emerald-300 flex items-center gap-1">
+                    <ImageIcon className="w-3.5 h-3.5" />
+                    {t('picBtnTitle')}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => imageUploadRef.current?.click()}
+                    className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-600/80 hover:bg-emerald-500 text-[10px] text-white"
+                  >
+                    <Upload className="w-3 h-3" />
+                    {t('uploadLocalPngBtn')}
+                  </button>
+                  <input
+                    ref={imageUploadRef}
+                    type="file"
+                    accept="image/png,image/svg+xml,image/webp,image/jpeg"
+                    className="hidden"
+                    onChange={(e) => {
+                      handleLocalPngUpload(e.target.files?.[0], 'imagePath');
+                      e.target.value = '';
+                    }}
+                  />
+                </div>
+                <input
+                  type="text"
+                  list="mzui-image-assets"
+                  value={node.imagePath ?? ''}
+                  placeholder={t('picBtnNormalPlaceholder')}
+                  onChange={(e) =>
+                    updateNode(node.id, (n) => ({ ...n, imagePath: e.target.value || undefined }))
+                  }
+                  className="w-full bg-studio-bg border border-studio-border rounded px-2 py-1 text-slate-100 font-mono text-[11px]"
+                />
+                <input
+                  type="text"
+                  list="mzui-image-assets"
+                  value={node.hoverImagePath ?? ''}
+                  placeholder={t('picBtnHoverPlaceholder')}
+                  onChange={(e) =>
+                    updateNode(node.id, (n) => ({ ...n, hoverImagePath: e.target.value || undefined }))
+                  }
+                  className="w-full bg-studio-bg border border-studio-border rounded px-2 py-1 text-slate-100 font-mono text-[11px]"
+                />
+                <input
+                  type="text"
+                  list="mzui-image-assets"
+                  value={node.disabledImagePath ?? ''}
+                  placeholder={t('picBtnDisabledPlaceholder')}
+                  onChange={(e) =>
+                    updateNode(node.id, (n) => ({ ...n, disabledImagePath: e.target.value || undefined }))
+                  }
+                  className="w-full bg-studio-bg border border-studio-border rounded px-2 py-1 text-slate-100 font-mono text-[11px]"
+                />
+                <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer pt-0.5">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(node.showButtonText)}
+                    onChange={(e) =>
+                      updateNode(node.id, (n) => ({ ...n, showButtonText: e.target.checked }))
+                    }
+                    className="accent-emerald-500"
+                  />
+                  <span>{t('picBtnShowText')}</span>
+                </label>
+              </div>
             </div>
           )}
 

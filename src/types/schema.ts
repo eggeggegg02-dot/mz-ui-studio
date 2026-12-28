@@ -213,6 +213,12 @@ export interface UINode {
   style: NodeStyle;
   text?: string;
   imagePath?: string;
+  /** Optional picture shown when a button is hovered/focused */
+  hoverImagePath?: string;
+  /** Optional picture shown when a button is disabled (e.g. Continue with no save data) */
+  disabledImagePath?: string;
+  /** When a button uses imagePath, draw text overlay on top (default false = pure picture button) */
+  showButtonText?: boolean;
   /** 0-based index into img/system/IconSet.png (16 cols, 32x32 tiles) for type === 'icon' */
   iconIndex?: number;
   /** Dynamic party face or static face sheet for type === 'face' */

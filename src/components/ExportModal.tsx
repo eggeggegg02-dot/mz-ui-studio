@@ -24,6 +24,8 @@ export const ExportModal: React.FC = () => {
   const [enableHud, setEnableHud] = useState(true);
   const [enableMenu, setEnableMenu] = useState(true);
   const [enableSubScenes, setEnableSubScenes] = useState(true);
+  const [disableNativeMenu, setDisableNativeMenu] = useState(false);
+  const [hideMapTilemap, setHideMapTilemap] = useState(false);
 
   const [syncResolution, setSyncResolution] = useState(true);
   const [syncUiArea, setSyncUiArea] = useState(false);
@@ -37,8 +39,10 @@ export const ExportModal: React.FC = () => {
         enableMapHud: enableHud,
         enableMenuPositioning: enableMenu,
         enableSubScenePositioning: enableSubScenes,
+        disableNativeMenu,
+        hideMapTilemap,
       }),
-    [project, enableTitle, enableHud, enableMenu, enableSubScenes]
+    [project, enableTitle, enableHud, enableMenu, enableSubScenes, disableNativeMenu, hideMapTilemap]
   );
 
   const systemPatch = useMemo(() => {
@@ -137,6 +141,14 @@ export const ExportModal: React.FC = () => {
                 <label className="flex items-center gap-2 p-2.5 rounded bg-studio-bg border border-studio-border cursor-pointer">
                   <input type="checkbox" checked={enableSubScenes} onChange={(e) => setEnableSubScenes(e.target.checked)} className="accent-indigo-500" />
                   <span>{t('optSubScenePos')}</span>
+                </label>
+                <label className="flex items-center gap-2 p-2.5 rounded bg-studio-bg border border-studio-border cursor-pointer">
+                  <input type="checkbox" checked={disableNativeMenu} onChange={(e) => setDisableNativeMenu(e.target.checked)} className="accent-amber-500" />
+                  <span>{t('optDisableNativeMenu')}</span>
+                </label>
+                <label className="flex items-center gap-2 p-2.5 rounded bg-studio-bg border border-studio-border cursor-pointer">
+                  <input type="checkbox" checked={hideMapTilemap} onChange={(e) => setHideMapTilemap(e.target.checked)} className="accent-amber-500" />
+                  <span>{t('optHideMapTilemap')}</span>
                 </label>
               </div>
 

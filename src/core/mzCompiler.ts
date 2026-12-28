@@ -6,6 +6,8 @@ export interface CompileOptions {
   enableMapHud?: boolean;
   enableMenuPositioning?: boolean;
   enableSubScenePositioning?: boolean;
+  disableNativeMenu?: boolean;
+  hideMapTilemap?: boolean;
 }
 
 export interface CompileResult {
@@ -47,10 +49,12 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
   const enableHud = options.enableMapHud ?? true;
   const enableMenu = options.enableMenuPositioning ?? true;
   const enableSubScenes = options.enableSubScenePositioning ?? true;
+  const disableNativeMenu = options.disableNativeMenu ?? false;
+  const hideMapTilemap = options.hideMapTilemap ?? false;
 
   return `/*:
  * @target MZ
- * @plugindesc [MZ UI Studio] Fixed Runtime Engine v2.5 — Loads data/CustomUI.json (Native-First All Scenes, IconSet/Face, 9-Slice, Animations/SE, 2D Focus)
+ * @plugindesc [MZ UI Studio] Fixed Runtime Engine v2.6 — Loads data/CustomUI.json (Picture Buttons, BindPicture, Native-First, 9-Slice, 2D Focus)
  * @author MZ UI Studio
  * @help
  * ============================================================================
@@ -89,6 +93,37 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
  * @text Enable Sub-Scene Native Positioning (Item/Skill/Equip/Status/Options)
  * @type boolean
  * @default ${enableSubScenes}
+ *
+ * @param disableNativeMenu
+ * @text Lock Native Right-Click/ESC Menu & Menu Touch Button
+ * @type boolean
+ * @default ${disableNativeMenu}
+ *
+ * @param hideMapTilemap
+ * @text Hide Underlying Map Tilemap (Anti-Flicker for Picture UI)
+ * @type boolean
+ * @default ${hideMapTilemap}
+ *
+ * @command BindPicture
+ * @text Bind Picture Click Event
+ * @desc Bind an RPG Maker MZ "Show Picture" ID to trigger a Common Event on click.
+ * @arg pictureId
+ * @text Picture ID
+ * @type number
+ * @min 1
+ * @default 11
+ * @arg commonEventId
+ * @text Common Event ID
+ * @type common_event
+ * @default 1
+ *
+ * @command ClearPictureBind
+ * @text Clear Picture Click Binding
+ * @arg pictureId
+ * @text Picture ID
+ * @type number
+ * @min 1
+ * @default 11
  */
 
 (() => {
@@ -100,6 +135,8 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
   const ENABLE_MAP_HUD = PARAMS.enableMapHud !== "false";
   const ENABLE_MENU_POSITIONING = PARAMS.enableMenuPositioning !== "false";
   const ENABLE_SUBSCENE_POSITIONING = PARAMS.enableSubScenePositioning !== "false";
+  const DISABLE_NATIVE_MENU = PARAMS.disableNativeMenu === "true";
+  const HIDE_MAP_TILEMAP = PARAMS.hideMapTilemap === "true";
 
   // ==========================================================================
   // 0. Load External data/CustomUI.json Safely (Compatible with Battle/Event Test)
@@ -933,7 +970,30 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
         }
       }
 
-      if (!drewNineSlice) {
+      let drewPictureButton = false;
+      if (node.type === "button" && node.imagePath) {
+        const isContinueDisabled =
+          node.action &&
+          node.action.type === "native_scene" &&
+          node.action.action === "continue" &&
+          typeof DataManager !== "undefined" &&
+          DataManager.isAnySavefileExists &&
+          !DataManager.isAnySavefileExists();
+        const chosenPath =
+          isContinueDisabled && node.disabledImagePath
+            ? node.disabledImagePath
+            : isFocusedBtn && node.hoverImagePath
+            ? node.hoverImagePath
+            : node.imagePath;
+        const btnBmp = this.loadNodeBitmap(chosenPath);
+        if (btnBmp && btnBmp.isReady()) {
+          const btnAlpha = isContinueDisabled ? opacity * 0.45 : opacity;
+          this.drawImageNode(btnBmp, drawRect, style.imageFit || "contain", btnAlpha);
+          drewPictureButton = true;
+        }
+      }
+
+      if (!drewNineSlice && !drewPictureButton) {
         const ctx = this.contents.context;
         ctx.save();
         ctx.globalAlpha = opacity;
@@ -970,7 +1030,7 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
         this.drawIconNode(node, drawRect, opacity);
       } else if (node.type === "face") {
         this.drawFaceNode(node, drawRect, opacity);
-      } else if (node.type === "text" || node.type === "button") {
+      } else if (node.type === "text" || (node.type === "button" && (!drewPictureButton || node.showButtonText))) {
         this.contents.fontSize = style.fontSize || 18;
         this.changeTextColor(MZUI.resolveColor(style.textColor));
         const text = MZUI.resolveText(node);
@@ -1440,6 +1500,105 @@ export function generateFixedRuntimePlugin(options: CompileOptions = {}): string
         { slot: "gameend_command", rectMethod: "commandWindowRect", createMethod: "createCommandWindow", prop: "_commandWindow" },
       ]);
     }
+  }
+
+  // ==========================================================================
+  // 5. Picture-Click Binding Commands & Anti-Flicker / Native Menu Lock
+  //    (Integrated from rpgmz-custom-picture-ui-tutorial / UI_Tutorial_Core)
+  // ==========================================================================
+  if (typeof PluginManager !== "undefined" && PluginManager.registerCommand) {
+    PluginManager.registerCommand(PLUGIN_NAME, "BindPicture", (args) => {
+      if (typeof $gameScreen === "undefined" || !$gameScreen) return;
+      const picId = Number(args.pictureId) || 0;
+      const ceId = Number(args.commonEventId) || 0;
+      if (picId <= 0 || ceId <= 0) return;
+      if (!$gameScreen._mzuiPictureBinds) $gameScreen._mzuiPictureBinds = {};
+      $gameScreen._mzuiPictureBinds[picId] = ceId;
+    });
+    PluginManager.registerCommand(PLUGIN_NAME, "ClearPictureBind", (args) => {
+      if (typeof $gameScreen === "undefined" || !$gameScreen || !$gameScreen._mzuiPictureBinds) return;
+      delete $gameScreen._mzuiPictureBinds[Number(args.pictureId) || 0];
+    });
+  }
+
+  if (typeof Scene_Map !== "undefined" && Scene_Map && Scene_Map.prototype) {
+    if (DISABLE_NATIVE_MENU) {
+      Scene_Map.prototype.isMenuEnabled = function () {
+        return false;
+      };
+      Scene_Map.prototype.isMenuCalled = function () {
+        return false;
+      };
+      Scene_Map.prototype.createMenuButton = function () {};
+    }
+
+    if (HIDE_MAP_TILEMAP && typeof Spriteset_Map !== "undefined" && Spriteset_Map.prototype) {
+      const _Spriteset_Map_createTilemap = Spriteset_Map.prototype.createTilemap;
+      Spriteset_Map.prototype.createTilemap = function () {
+        _Spriteset_Map_createTilemap.call(this);
+        if (this._tilemap) this._tilemap.visible = false;
+        if (typeof Bitmap !== "undefined" && typeof Sprite !== "undefined") {
+          const bg = new Sprite(new Bitmap(Graphics.width || 816, Graphics.height || 624));
+          bg.bitmap.fillAll("#0f172a");
+          this._baseSprite.addChildAt(bg, 0);
+        }
+      };
+
+      const _Scene_Map_isReady = Scene_Map.prototype.isReady;
+      Scene_Map.prototype.isReady = function () {
+        if (!_Scene_Map_isReady.call(this)) return false;
+        if (typeof $gameScreen !== "undefined" && $gameScreen && Array.isArray($gameScreen._pictures)) {
+          for (const pic of $gameScreen._pictures) {
+            if (pic && pic.name && pic.name()) {
+              const bmp = ImageManager.loadPicture(pic.name());
+              if (bmp && !bmp.isReady()) return false;
+            }
+          }
+        }
+        return true;
+      };
+    }
+
+    const _Scene_Map_update_picBind = Scene_Map.prototype.update;
+    Scene_Map.prototype.update = function () {
+      _Scene_Map_update_picBind.call(this);
+      if (
+        typeof $gameScreen === "undefined" ||
+        !$gameScreen ||
+        !$gameScreen._mzuiPictureBinds ||
+        typeof TouchInput === "undefined" ||
+        !TouchInput.isTriggered() ||
+        (typeof $gameMap !== "undefined" && $gameMap && $gameMap.isEventRunning && $gameMap.isEventRunning()) ||
+        (typeof $gameMessage !== "undefined" && $gameMessage && $gameMessage.isBusy && $gameMessage.isBusy())
+      ) {
+        return;
+      }
+      const spriteset = this._spriteset;
+      const container = spriteset && spriteset._pictureContainer;
+      if (!container || !Array.isArray(container.children)) return;
+      const tx = TouchInput.x;
+      const ty = TouchInput.y;
+      for (let i = container.children.length - 1; i >= 0; i--) {
+        const sp = container.children[i];
+        if (!sp || !sp._pictureId || !sp.visible || sp.opacity <= 0) continue;
+        const ceId = $gameScreen._mzuiPictureBinds[sp._pictureId];
+        if (!ceId || !sp.bitmap || !sp.bitmap.isReady()) continue;
+        const w = sp.bitmap.width * Math.abs(sp.scale ? sp.scale.x : 1);
+        const h = sp.bitmap.height * Math.abs(sp.scale ? sp.scale.y : 1);
+        const ax = sp.anchor ? sp.anchor.x : 0;
+        const ay = sp.anchor ? sp.anchor.y : 0;
+        const left = sp.x - w * ax;
+        const top = sp.y - h * ay;
+        if (tx >= left && tx <= left + w && ty >= top && ty <= top + h) {
+          if (typeof SoundManager !== "undefined" && SoundManager.playOk) SoundManager.playOk();
+          if (typeof $gameTemp !== "undefined" && $gameTemp && $gameTemp.reserveCommonEvent) {
+            $gameTemp.reserveCommonEvent(ceId);
+          }
+          TouchInput.clear();
+          break;
+        }
+      }
+    };
   }
 
   window.MZUI_Studio_Runtime = MZUI;
